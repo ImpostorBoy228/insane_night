@@ -682,8 +682,6 @@ register("gay", function(ui)
             ginit()
         end
         gameInitialized = true
-    else
-        vn.currentSoundId = 0
     end
     renderGame(ui)
 end)

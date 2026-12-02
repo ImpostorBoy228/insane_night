@@ -18,3 +18,4 @@ perf.data
 *.ninja_deps
 *.ninja_log
 CMakeCache.txt
+scripts/settings.json
