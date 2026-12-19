@@ -42,13 +42,13 @@ void AudioEngine::setGlobalVolume(float volume) {
 
 void AudioEngine::preloadSounds(const std::string &dir) {
     if (!initialized) return;
-    static constexpr const char *exts[] = {".mp3", ".wav", ".ogg"};
+    static constexpr const char* exts[] = {".mp3", ".wav", ".ogg"};
     int loaded = 0;
     if (!std::filesystem::exists(dir)) return;
     for (auto &entry : std::filesystem::recursive_directory_iterator(dir)) {
         if (!entry.is_regular_file()) continue;
         auto ext = entry.path().extension().string();
-        for (auto *e : exts) {
+        for (auto* e : exts) {
             if (ext != e) continue;
             if (isStreamedFile(entry.path().string())) {
                 if (getOrLoadStream(entry.path().string())) loaded++;

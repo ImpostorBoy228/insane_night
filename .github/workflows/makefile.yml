@@ -42,15 +42,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential make gcc-14 g++-14 \
-            cmake ninja-build pkg-config \
-            libfreetype6-dev \
-            libx11-dev libxext-dev libxrandr-dev libxinerama-dev \
-            libxcursor-dev libxi-dev libxfixes-dev libxss-dev libxtst-dev \
-            libxcb1-dev libegl-dev libgl1-mesa-dev \
-            curl unzip
+          sudo ./scripts/install-build-deps.sh
+          sudo apt-get install -y --no-install-recommends gcc-14 g++-14
 
       - name: Select C++26 toolchain
         run: |
@@ -131,25 +124,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: external/SDL/build
-          key: ${{ runner.os }}-sdl3-v3-${{ steps.pins.outputs.sdl }}
-          restore-keys: ${{ runner.os }}-sdl3-v3-
+          key: ${{ runner.os }}-sdl3-v5-${{ steps.pins.outputs.sdl }}
+          restore-keys: ${{ runner.os }}-sdl3-v5-
 
-      - name: Build SDL3 (X11 only, tests/examples off)
-        run: |
-          if [ -f external/SDL/build/libSDL3.so ]; then
-            echo "SDL3: cache hit"
-          else
-            cmake -S external/SDL -B external/SDL/build -G Ninja \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DSDL_SHARED=ON -DSDL_STATIC=OFF \
-              -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_INSTALL_TESTS=OFF \
-              -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF \
-              -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF \
-              -DSDL_JACK=OFF -DSDL_SNDIO=OFF \
-              -DSDL_DBUS=OFF -DSDL_IBUS=OFF -DSDL_FCITX=OFF \
-              -DSDL_LIBUDEV=OFF -DSDL_HIDAPI_LIBUSB=OFF
-            cmake --build external/SDL/build --parallel "$(nproc)"
-          fi
+      - name: Build SDL3 (X11 + Wayland)
+        run: make sdl
 
       - name: Build project (app + tests binary)
         run: |

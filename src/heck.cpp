@@ -24,21 +24,21 @@ void Kino::begin() {
         bgfx::setViewTransform(id, NULL, ortho);
 }
 
-Layer& Hell_Machina::addSceneLayer(const char *name) {
+Layer& Hell_Machina::addSceneLayer(const char* name) {
     auto &layer = sceneLayers.emplace_back();
     layer.name = name ? name : "";
     layer.visible = true;
     return layer;
 }
 
-Layer& Hell_Machina::addUILayer(const char *name) {
+Layer& Hell_Machina::addUILayer(const char* name) {
     auto &layer = uiLayers.emplace_back();
     layer.name = name ? name : "";
     layer.visible = true;
     return layer;
 }
 
-void Hell_Machina::init(const char *title, int w, int h, bgfx::RendererType::Enum renderer) {
+void Hell_Machina::init(const char* title, int w, int h, bgfx::RendererType::Enum renderer) {
     width = w; height = h;
     sigma.emplace(Sigma::skid(title, w, h));
     amogus.emplace(Amogus::rizzing(sigma->getWindow(), w, h, renderer));

@@ -45,9 +45,9 @@
 
 //static bool fuckCpp = true;
 
-inline bgfx::TextureHandle loadTextureUncached(const char *path, int *outW = nullptr, int *outH = nullptr) {
+inline bgfx::TextureHandle loadTextureUncached(const char* path, int* outW = nullptr, int* outH = nullptr) {
     int w, h, n;
-    stbi_uc *data = stbi_load(path, &w, &h, &n, STBI_rgb_alpha);
+    stbi_uc* data = stbi_load(path, &w, &h, &n, STBI_rgb_alpha);
     if (data) {
         if (outW) *outW = w;
         if (outH) *outH = h;
@@ -57,7 +57,7 @@ inline bgfx::TextureHandle loadTextureUncached(const char *path, int *outW = nul
             bgfx::TextureFormat::RGBA8, 0, mem);
     }
 
-    FILE *fp = std::fopen(path, "rb");
+    FILE* fp = std::fopen(path, "rb");
     if (!fp) return BGFX_INVALID_HANDLE;
     std::fseek(fp, 0, SEEK_END);
     long sz = std::ftell(fp);
@@ -74,7 +74,7 @@ inline bgfx::TextureHandle loadTextureUncached(const char *path, int *outW = nul
     if (bimg::imageParse(img, buf.get(), (uint32_t)sz, &err)) {
         if (img.m_format != bimg::TextureFormat::RGBA8) {
             bx::DefaultAllocator alloc;
-            auto *conv = bimg::imageConvert(&alloc, bimg::TextureFormat::RGBA8, img);
+            auto* conv = bimg::imageConvert(&alloc, bimg::TextureFormat::RGBA8, img);
             if (conv) {
                 if (outW) *outW = conv->m_width;
                 if (outH) *outH = conv->m_height;
@@ -115,7 +115,7 @@ public:
     CacheMan(CacheMan &&) = delete;
     CacheMan &operator=(CacheMan &&) = delete;
 
-    bgfx::TextureHandle loadTexture(const char *path, int *outW = nullptr, int *outH = nullptr) {
+    bgfx::TextureHandle loadTexture(const char* path, int* outW = nullptr, int* outH = nullptr) {
         if (!path || *path == '\0') return BGFX_INVALID_HANDLE;
 
         auto it = textures.find(path);
@@ -137,7 +137,7 @@ public:
         return tex;
     }
 
-    int getWidth(const char *path) {
+    int getWidth(const char* path) {
         if (!path) return 0;
         auto it = textures.find(path);
         if (it != textures.end()) return it->second.width;
@@ -146,7 +146,7 @@ public:
         return it != textures.end() ? it->second.width : 0;
     }
 
-    int getHeight(const char *path) {
+    int getHeight(const char* path) {
         if (!path) return 0;
         auto it = textures.find(path);
         if (it != textures.end()) return it->second.height;
@@ -167,13 +167,13 @@ public:
     }
 
     void preloadTextures(const std::string &dir) {
-        static constexpr const char *exts[] = {".png", ".jpg", ".jpeg", ".tga", ".bmp"};
+        static constexpr const char* exts[] = {".png", ".jpg", ".jpeg", ".tga", ".bmp"};
         std::vector<std::string> files;
         if (!std::filesystem::exists(dir)) return;
         for (auto &entry : std::filesystem::recursive_directory_iterator(dir)) {
             if (!entry.is_regular_file()) continue;
             auto ext = entry.path().extension().string();
-            for (auto *e : exts) {
+            for (auto* e : exts) {
                 if (ext == e) { files.push_back(entry.path().string()); break; }
             }
         }
@@ -186,10 +186,6 @@ public:
         std::vector<std::future<Decoded>> futures;
         futures.reserve(files.size());
 
-        // Bound concurrency: stb decodes in parallel, but launching one thread
-        // per file (potentially hundreds) is both a thread explosion and keeps
-        // every decoded image resident until the upload loop runs. A counting
-        // semaphore caps in-flight decodes.
         const unsigned kMaxThreads =
             std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
         std::counting_semaphore<> gate(kMaxThreads);
@@ -197,10 +193,10 @@ public:
         for (auto &f : files) {
             gate.acquire();
             futures.push_back(std::async(std::launch::async, [&gate, f]() -> Decoded {
-                struct GateRelease { std::counting_semaphore<> *g; ~GateRelease() { g->release(); } } rel{&gate};
+                struct GateRelease { std::counting_semaphore<>* g; ~GateRelease() { g->release(); } } rel{&gate};
                 (void)rel;
                 int w, h, n;
-                stbi_uc *data = stbi_load(f.c_str(), &w, &h, &n, STBI_rgb_alpha);
+                stbi_uc* data = stbi_load(f.c_str(), &w, &h, &n, STBI_rgb_alpha);
                 if (!data) return Decoded{f};
                 Decoded d{f, w, h, {data, data + (size_t)w * h * 4}};
                 stbi_image_free(data);
@@ -241,23 +237,18 @@ struct Kino {
 };
 
 struct BatchKey {
-    bgfx::ProgramHandle         program;
-    bgfx::UniformHandle         texUniform;
-    bgfx::TextureHandle         tex;
-    const bgfx::VertexLayout   *layout;
-    uint64_t                    state;
-    uint32_t                    samplerFlags = BGFX_SAMPLER_NONE;
+    bgfx::ProgramHandle program;
+    bgfx::UniformHandle texUniform;
+    bgfx::TextureHandle tex;
+    const bgfx::VertexLayout* layout;
+    uint64_t state;
+    uint32_t samplerFlags = BGFX_SAMPLER_NONE;
 };
 
-// Splits a batch's absolute indices into draw-call-sized chunks. Each chunk
-// covers a contiguous run of *whole widgets* (never cuts a widget's triangles)
-// and fits in bgfx's default 16-bit index space, unless a single widget exceeds
-// 65535 vertices — that chunk then uses a 32-bit index buffer with absolute
-// indices. No bgfx dependency, so it is unit-testable in isolation.
 struct BatchChunk {
-    uint32_t vertexOffset = 0;   // start vertex of this chunk within the batch
-    uint32_t vertexCount   = 0;  // number of vertices referenced by this chunk
-    bool     index32       = false;
+    uint32_t vertexOffset = 0;
+    uint32_t vertexCount = 0;
+    bool index32 = false;
     std::vector<uint16_t> indices16;
     std::vector<uint32_t> indices32;
 };
@@ -290,7 +281,7 @@ inline std::vector<BatchChunk> chunkBatch(
 
         BatchChunk ch;
         ch.vertexOffset = start;
-        ch.vertexCount  = count;
+        ch.vertexCount = count;
         if (count > MAXV) {
             ch.index32 = true;
             ch.indices32.reserve(indices.size());
@@ -322,12 +313,12 @@ class JohnPork {
 
     Batch* getOrCreate(const BatchKey &key) {
         for (auto &b : batches)
-            if (b.key.program.idx    == key.program.idx    &&
+            if (b.key.program.idx == key.program.idx &&
                 b.key.texUniform.idx == key.texUniform.idx &&
-                b.key.tex.idx        == key.tex.idx        &&
-                b.key.layout         == key.layout         &&
-                b.key.state          == key.state          &&
-                b.key.samplerFlags   == key.samplerFlags)
+                b.key.tex.idx == key.tex.idx &&
+                b.key.layout == key.layout &&
+                b.key.state == key.state &&
+                b.key.samplerFlags == key.samplerFlags)
                 return &b;
         return &batches.emplace_back();
     }
@@ -338,9 +329,9 @@ public:
     }
 
     void pushGeometry(const BatchKey &key,
-                      const void *vertData, uint32_t vertCount, uint32_t vertStride,
-                      const uint16_t *idxData, uint32_t idxCount) {
-        auto *batch = getOrCreate(key);
+        const void* vertData, uint32_t vertCount, uint32_t vertStride,
+        const uint16_t* idxData, uint32_t idxCount) {
+        auto* batch = getOrCreate(key);
         if (batch->vertices.empty()) {
             batch->key = key;
             batch->vertexStride = vertStride;
@@ -351,7 +342,7 @@ public:
         for (uint32_t i = 0; i < idxCount; ++i)
             batch->indices.push_back(base + idxData[i]);
 
-        const uint8_t *src = static_cast<const uint8_t*>(vertData);
+        const uint8_t* src = static_cast<const uint8_t*>(vertData);
         batch->vertices.insert(batch->vertices.end(), src, src + vertCount * vertStride);
         batch->vertexCount += vertCount;
     }
@@ -367,12 +358,12 @@ public:
                 const uint32_t idxCount = static_cast<uint32_t>(
                     ch.index32 ? ch.indices32.size() : ch.indices16.size());
                 if (!bgfx::allocTransientBuffers(&tvb, *batch.key.layout, ch.vertexCount,
-                                                 &tib, idxCount, ch.index32))
+                    &tib, idxCount, ch.index32))
                     continue;
 
                 std::memcpy(tvb.data,
-                            batch.vertices.data() + ch.vertexOffset * batch.vertexStride,
-                            ch.vertexCount * batch.vertexStride);
+                    batch.vertices.data() + ch.vertexOffset * batch.vertexStride,
+                    ch.vertexCount * batch.vertexStride);
 
                 if (ch.index32)
                     std::memcpy(tib.data, ch.indices32.data(), ch.indices32.size() * sizeof(uint32_t));
@@ -416,7 +407,7 @@ public:
     return *this;
   }
 
-  bool load(const unsigned char *data, unsigned long len, float pixel_size) {
+  bool load(const unsigned char* data, unsigned long len, float pixel_size) {
     destroy();
     if (!data || len == 0) return false;
     fontBytes.assign(data, data + len);
@@ -428,8 +419,8 @@ public:
     return true;
   }
 
-  bool loadFromFile(const char *path, float pixel_size) {
-    FILE *fp = std::fopen(path, "rb");
+  bool loadFromFile(const char* path, float pixel_size) {
+    FILE* fp = std::fopen(path, "rb");
     if (!fp) return false;
     std::fseek(fp, 0, SEEK_END);
     long sz = std::ftell(fp);
@@ -449,7 +440,7 @@ public:
     fontBytes.clear();
   }
 
-  float measureText(const char *utf8, unsigned long len) const {
+  float measureText(const char* utf8, unsigned long len) const {
     return font ? cock_measure(font, utf8, len) : 0.0f;
   }
 
@@ -463,14 +454,14 @@ public:
     int count = 0;
   };
 
-  GlyphRun rasterize(const char *utf8, unsigned long len, int max_glyphs = 256) {
+  GlyphRun rasterize(const char* utf8, unsigned long len, int max_glyphs = 256) {
     GlyphRun result;
     if (!font || !utf8 || len == 0) return result;
     result.infos.resize(max_glyphs);
-    unsigned char *bitmap_ptr = nullptr;
+    unsigned char* bitmap_ptr = nullptr;
     unsigned long bitmap_size = 0;
     int n = font_fill_glyphs(font, utf8, len, result.infos.data(), max_glyphs,
-                             &bitmap_ptr, &bitmap_size);
+        &bitmap_ptr, &bitmap_size);
     if (n > 0) {
       result.count = n;
       result.infos.resize(n);
@@ -486,7 +477,7 @@ public:
   bool isValid() const { return font != nullptr; }
 
 private:
-  void *font = nullptr;
+  void* font = nullptr;
   std::vector<unsigned char> fontBytes;
 };
 
@@ -503,7 +494,7 @@ public:
 
         layout.begin()
             .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Color0,   4, bgfx::AttribType::Uint8, true)
+            .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
             .end();
         return true;
     }
@@ -529,9 +520,9 @@ public:
         s_tex = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
 
         layout.begin()
-            .add(bgfx::Attrib::Position,  2, bgfx::AttribType::Float)
+            .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
             .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-            .add(bgfx::Attrib::Color0,    4, bgfx::AttribType::Uint8, true)
+            .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
             .end();
         return true;
     }
@@ -542,7 +533,7 @@ public:
 
     void destroy() {
         if (bgfx::isValid(program)) bgfx::destroy(program);
-        if (bgfx::isValid(s_tex))   bgfx::destroy(s_tex);
+        if (bgfx::isValid(s_tex)) bgfx::destroy(s_tex);
     }
 };
 
@@ -575,11 +566,11 @@ public:
   }
 };
 
-inline uint32_t decodeUtf8Codepoint(const char *&ptr, const char *end) {
+inline uint32_t decodeUtf8Codepoint(const char*& ptr, const char* end) {
   if (ptr >= end) return 0;
 
-  const unsigned char *s = reinterpret_cast<const unsigned char *>(ptr);
-  const unsigned char *finish = reinterpret_cast<const unsigned char *>(end);
+  const unsigned char* s = reinterpret_cast<const unsigned char *>(ptr);
+  const unsigned char* finish = reinterpret_cast<const unsigned char *>(end);
 
   if ((s[0] & 0x80u) == 0) {
     ptr += 1;
@@ -597,7 +588,7 @@ inline uint32_t decodeUtf8Codepoint(const char *&ptr, const char *end) {
   }
   if ((s[0] & 0xF8u) == 0xF0u && s + 3 < finish) {
     uint32_t cp = ((s[0] & 0x07u) << 18) | ((s[1] & 0x3Fu) << 12) |
-                  ((s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
+        ((s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
     ptr += 4;
     return cp;
   }
@@ -624,11 +615,7 @@ inline void appendUtf8Codepoint(std::string &out, uint32_t codepoint) {
   }
 }
 
-// SIMD-accelerated byte copy using std::experimental::simd (C++ parallelisms TS,
-// the available precursor to std::simd). Copies n bytes from src to dst in
-// vector-width chunks, falling back to scalar for the tail. element_aligned
-// keeps it safe on arbitrarily-aligned atlas pointers.
-inline void simdCopyBytes(const uint8_t *src, uint8_t *dst, size_t n) {
+inline void simdCopyBytes(const uint8_t* src, uint8_t* dst, size_t n) {
   using namespace std::experimental;
   using V = simd<uint8_t>;
   size_t i = 0;
@@ -663,7 +650,7 @@ public:
   TextGooner(const TextGooner &) = delete;
   TextGooner &operator=(const TextGooner &) = delete;
 
-  bool init(const char *fontPath, float pixelSizeValue) {
+  bool init(const char* fontPath, float pixelSizeValue) {
     destroy();
     atlas = BGFX_INVALID_HANDLE;
     program = BGFX_INVALID_HANDLE;
@@ -687,9 +674,9 @@ public:
     s_tex = bgfx::createUniform("s_tex", bgfx::UniformType::Sampler);
 
     layout.begin()
-      .add(bgfx::Attrib::Position,  2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
       .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::Color0,    4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
       .end();
 
     return createAtlas(INITIAL_ATLAS_SIZE);
@@ -700,8 +687,8 @@ public:
 
     std::vector<uint32_t> missing;
     seenGlyphs.clear();
-    const char *ptr = text.data();
-    const char *end = ptr + text.size();
+    const char* ptr = text.data();
+    const char* end = ptr + text.size();
     while (ptr < end) {
       uint32_t codepoint = decodeUtf8Codepoint(ptr, end);
       if (codepoint == '\n' || codepoint == '\r') continue;
@@ -729,12 +716,12 @@ public:
   }
   float getTextMaxBearingY(std::string_view text) const {
     float textMaxBearingY = 0.0f;
-    const char *ptr = text.data();
-    const char *end = ptr + text.size();
+    const char* ptr = text.data();
+    const char* end = ptr + text.size();
     while (ptr < end) {
       uint32_t codepoint = decodeUtf8Codepoint(ptr, end);
       if (codepoint == '\n' || codepoint == '\r') continue;
-      const auto *glyph = getGlyph(codepoint);
+      const auto* glyph = getGlyph(codepoint);
       if (glyph && glyph->loaded && glyph->bearing_y > textMaxBearingY) {
         textMaxBearingY = glyph->bearing_y;
       }
@@ -793,9 +780,9 @@ private:
   bool uploadFullAtlas() {
     if (!bgfx::isValid(atlas) || atlasPixels.empty()) return false;
 
-    const bgfx::Memory *mem = bgfx::copy(atlasPixels.data(), static_cast<uint32_t>(atlasPixels.size()));
+    const bgfx::Memory* mem = bgfx::copy(atlasPixels.data(), static_cast<uint32_t>(atlasPixels.size()));
     bgfx::updateTexture2D(atlas, 0, 0, 0, 0, static_cast<uint16_t>(atlasSize),
-                          static_cast<uint16_t>(atlasSize), mem, static_cast<uint16_t>(atlasSize));
+        static_cast<uint16_t>(atlasSize), mem, static_cast<uint16_t>(atlasSize));
     return true;
   }
 
@@ -804,7 +791,7 @@ private:
 
     const uint32_t width = maxX - minX;
     const uint32_t height = maxY - minY;
-    const bgfx::Memory *mem = bgfx::alloc(static_cast<uint32_t>(width * height));
+    const bgfx::Memory* mem = bgfx::alloc(static_cast<uint32_t>(width * height));
     for (uint32_t row = 0; row < height; ++row) {
       simdCopyBytes(atlasPixels.data() + (minY + row) * atlasSize + minX,
                     mem->data + row * width,
@@ -812,8 +799,8 @@ private:
     }
 
     bgfx::updateTexture2D(atlas, 0, 0, static_cast<uint16_t>(minX), static_cast<uint16_t>(minY),
-                          static_cast<uint16_t>(width), static_cast<uint16_t>(height),
-                          mem, static_cast<uint16_t>(width));
+        static_cast<uint16_t>(width), static_cast<uint16_t>(height),
+        mem, static_cast<uint16_t>(width));
     return true;
   }
 
@@ -905,12 +892,10 @@ private:
     uint32_t dirtyMaxY = 0;
     bool hasDirtyPixels = false;
 
-    // Snapshot mutable atlas state so a mid-loop ensureSpace() failure can be
-    // rolled back instead of leaving glyphs half-committed with zero UVs.
-    const int    savedCursorX = atlasCursorX;
-    const int    savedCursorY = atlasCursorY;
-    const int    savedRowH    = atlasRowH;
-    const float  savedMaxBearingY = maxBearingY;
+    const int savedCursorX = atlasCursorX;
+    const int savedCursorY = atlasCursorY;
+    const int savedRowH = atlasRowH;
+    const float savedMaxBearingY = maxBearingY;
 
     for (int i = 0; i < run.count; ++i) {
       const auto &info = run.infos[i];
@@ -928,8 +913,8 @@ private:
         if (!ensureSpace(info.bm_width, info.bm_rows)) {
           atlasCursorX = savedCursorX;
           atlasCursorY = savedCursorY;
-          atlasRowH    = savedRowH;
-          maxBearingY  = savedMaxBearingY;
+          atlasRowH = savedRowH;
+          maxBearingY = savedMaxBearingY;
           for (int k = 0; k < run.count; ++k)
             glyphs.erase(run.infos[k].codepoint);
           return false;
@@ -939,8 +924,8 @@ private:
         glyph.atlasY = static_cast<uint16_t>(atlasCursorY);
 
         for (int row = 0; row < info.bm_rows; ++row) {
-          const uint8_t *srcRow = run.bitmap.data() + info.bm_offset + row * info.bm_pitch;
-          uint8_t *dstRow = atlasPixels.data() + (atlasCursorY + row) * atlasSize + atlasCursorX;
+          const uint8_t* srcRow = run.bitmap.data() + info.bm_offset + row * info.bm_pitch;
+          uint8_t* dstRow = atlasPixels.data() + (atlasCursorY + row) * atlasSize + atlasCursorX;
           simdCopyBytes(srcRow, dstRow, static_cast<size_t>(info.bm_width));
         }
 
@@ -986,7 +971,7 @@ public:
     uint32_t color;
   };
 
-  Text(TextGooner &gooner, const char *text, float x, float y, uint32_t color, int32_t zindex)
+  Text(TextGooner &gooner, const char* text, float x, float y, uint32_t color, int32_t zindex)
   : Skibidi(zindex), gooner(gooner), text(text ? text : ""), x(x), y(y), color(color) {}
 
     void onResize(int pw, int ph) override {
@@ -1030,16 +1015,16 @@ public:
         if (cachedVertices.empty() || cachedIndices.empty()) return;
 
         BatchKey key;
-        key.program       = gooner.getProgram();
-        key.texUniform    = gooner.getSampler();
-        key.tex           = gooner.getAtlas();
-        key.layout        = &gooner.getLayout();
-        key.state         = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
-        key.samplerFlags  = BGFX_SAMPLER_POINT;
+        key.program = gooner.getProgram();
+        key.texUniform = gooner.getSampler();
+        key.tex = gooner.getAtlas();
+        key.layout = &gooner.getLayout();
+        key.state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
+        key.samplerFlags = BGFX_SAMPLER_POINT;
 
         pork.pushGeometry(key, cachedVertices.data(),
-                          static_cast<uint32_t>(cachedVertices.size()), sizeof(Vertex),
-                          cachedIndices.data(), static_cast<uint32_t>(cachedIndices.size()));
+            static_cast<uint32_t>(cachedVertices.size()), sizeof(Vertex),
+            cachedIndices.data(), static_cast<uint32_t>(cachedIndices.size()));
     }
 
     void startReveal(float speed) {
@@ -1070,8 +1055,8 @@ private:
     }
 
     const float lineHeight = gooner.getLineHeight();
-    const char *ptr = text.data();
-    const char *end = ptr + text.size();
+    const char* ptr = text.data();
+    const char* end = ptr + text.size();
     float penX = x;
     float penY = y;
 
@@ -1093,7 +1078,7 @@ private:
       if (prevCodepoint != 0)
         penX += gooner.getKerning(prevCodepoint, codepoint);
 
-      const auto *glyph = gooner.getGlyph(codepoint);
+      const auto* glyph = gooner.getGlyph(codepoint);
       if (!glyph || !glyph->loaded) {
           prevCodepoint = codepoint;
           continue;
@@ -1175,19 +1160,19 @@ public:
     void collect(JohnPork &pork) override {
         struct Vertex { float x, y; uint32_t color; };
         Vertex verts[4] = {
-            {x,     y,      color},
-            {x + w, y,      color},
-            {x + w, y + h,  color},
-            {x,     y + h,  color},
+            {x, y, color},
+            {x + w, y, color},
+            {x + w, y + h, color},
+            {x, y + h, color},
         };
         uint16_t idxs[6] = {0, 1, 2, 0, 2, 3};
 
         BatchKey key;
-        key.program       = gooner.getProgram();
-        key.texUniform    = BGFX_INVALID_HANDLE;
-        key.tex           = BGFX_INVALID_HANDLE;
-        key.layout        = &gooner.getLayout();
-        key.state         = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
+        key.program = gooner.getProgram();
+        key.texUniform = BGFX_INVALID_HANDLE;
+        key.tex = BGFX_INVALID_HANDLE;
+        key.layout = &gooner.getLayout();
+        key.state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
 
         pork.pushGeometry(key, verts, 4, sizeof(Vertex), idxs, 6);
     }
@@ -1215,19 +1200,19 @@ public:
     void collect(JohnPork &pork) override {
         struct Vertex { float x, y, u, v; uint32_t color; };
         Vertex verts[4] = {
-            {x,     y,      0, 0, color},
-            {x + w, y,      1, 0, color},
-            {x + w, y + h,  1, 1, color},
-            {x,     y + h,  0, 1, color},
+            {x, y, 0, 0, color},
+            {x + w, y, 1, 0, color},
+            {x + w, y + h, 1, 1, color},
+            {x, y + h, 0, 1, color},
         };
         uint16_t idxs[6] = {0, 1, 2, 0, 2, 3};
 
         BatchKey key;
-        key.program       = gooner.getProgram();
-        key.texUniform    = gooner.getSampler();
-        key.tex           = tex;
-        key.layout        = &gooner.getLayout();
-        key.state         = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
+        key.program = gooner.getProgram();
+        key.texUniform = gooner.getSampler();
+        key.tex = tex;
+        key.layout = &gooner.getLayout();
+        key.state = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
 
         pork.pushGeometry(key, verts, 4, sizeof(Vertex), idxs, 6);
     }
@@ -1325,7 +1310,7 @@ struct Layer {
 
 class Sigma {
 private:
-  Sigma(std::string_view title, int x, int y, SDL_Window *buzz)
+  Sigma(std::string_view title, int x, int y, SDL_Window* buzz)
       : title(title), x(x), y(y), buzz(buzz) {}
 public:
   ~Sigma() {
@@ -1342,7 +1327,7 @@ public:
 
     SDL_SetHint(SDL_HINT_VIDEO_SYNC_WINDOW_OPERATIONS, "1");
 
-    SDL_Window *buzz = SDL_CreateWindow(title.data(), x, y, SDL_WINDOW_RESIZABLE);
+    SDL_Window* buzz = SDL_CreateWindow(title.data(), x, y, SDL_WINDOW_RESIZABLE);
     if (!buzz) {
       SDL_Quit();
       throw std::runtime_error("SDL_CreateWindow: " + std::string(SDL_GetError()));
@@ -1350,7 +1335,7 @@ public:
     return Sigma(title, x, y, buzz);
   }
 
-  SDL_Window *getWindow() const { return buzz; }
+  SDL_Window* getWindow() const { return buzz; }
 
   bool setFullscreen(bool on) {
     if (fullscreen == on) return true;
@@ -1374,12 +1359,12 @@ private:
   std::string title;
   int x, y;
   bool fullscreen = false;
-  SDL_Window *buzz = nullptr;
+  SDL_Window* buzz = nullptr;
 };
 
 class Amogus {
 private:
-  SDL_Window *buzz = nullptr;
+  SDL_Window* buzz = nullptr;
   int x, y;
   bgfx::RendererType::Enum goonerType;
   uint32_t resetFlags = BGFX_RESET_VSYNC;
@@ -1389,7 +1374,7 @@ private:
 public:
   ~Amogus() {if (buzz) bgfx::shutdown();}
 
-  static Amogus rizzing(SDL_Window *buzz, int w, int h, bgfx::RendererType::Enum goonerType) {
+  static Amogus rizzing(SDL_Window* buzz, int w, int h, bgfx::RendererType::Enum goonerType) {
       bgfx::PlatformData pld{};
       pld.nwh = nullptr;
       pld.ndt = nullptr;
@@ -1399,9 +1384,9 @@ public:
       pld.type = bgfx::NativeWindowHandleType::Wayland;
 
       SDL_PropertiesID props = SDL_GetWindowProperties(buzz);
-      void *wl_display = SDL_GetPointerProperty(
+      void* wl_display = SDL_GetPointerProperty(
           props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
-      void *wl_surface = SDL_GetPointerProperty(
+      void* wl_surface = SDL_GetPointerProperty(
           props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
 
       if (wl_display && wl_surface) {
@@ -1409,13 +1394,13 @@ public:
         pld.nwh = wl_surface;
       } else {
         pld.type = bgfx::NativeWindowHandleType::Default;
-        void *x11_display = SDL_GetPointerProperty(
+        void* x11_display = SDL_GetPointerProperty(
             props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
-        void *x11_window = SDL_GetPointerProperty(
-            props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, nullptr);
-        if (x11_display && x11_window) {
+        Sint64 x11_window = SDL_GetNumberProperty(
+            props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+        if (x11_display && x11_window != 0) {
           pld.ndt = x11_display;
-          pld.nwh = x11_window;
+          pld.nwh = reinterpret_cast<void*>(static_cast<uintptr_t>(x11_window));
         } else {
           throw std::runtime_error("no wayland or x11 props");
         }
@@ -1447,7 +1432,7 @@ public:
 
   void setVsync(bool on) {
     uint32_t newResetFlags = on ? (resetFlags | BGFX_RESET_VSYNC)
-                                : (resetFlags & ~BGFX_RESET_VSYNC);
+        : (resetFlags & ~BGFX_RESET_VSYNC);
     if (newResetFlags == resetFlags) return;
     resetFlags = newResetFlags;
     bgfx::reset(x, y, resetFlags);
@@ -1490,7 +1475,7 @@ class Hell_Machina {
     std::deque<Layer> sceneLayers;
     std::deque<Layer> uiLayers;
 
-    static std::string makeTextGoonerKey(const char *path, int size) {
+    static std::string makeTextGoonerKey(const char* path, int size) {
         return std::string(path ? path : "") + '\n' + std::to_string(size);
     }
 
@@ -1505,7 +1490,7 @@ public:
 
     Hell_Machina() = default;
 
-    void init(const char *title, int w, int h, bgfx::RendererType::Enum renderer);
+    void init(const char* title, int w, int h, bgfx::RendererType::Enum renderer);
     void frame();
     void resize(int w, int h);
     bool handleEvent(const SDL_Event &ev);
@@ -1515,18 +1500,18 @@ public:
     void setFrameLimit(int limit);
     AudioEngine& getAudioEngine() { return audioEngine; }
 
-    Layer& addSceneLayer(const char *name);
-    Layer& addUILayer(const char *name);
-    Layer* getSceneLayer(const char *name) {
+    Layer& addSceneLayer(const char* name);
+    Layer& addUILayer(const char* name);
+    Layer* getSceneLayer(const char* name) {
         for (auto &l : sceneLayers) if (l.name == name) return &l;
         return nullptr;
     }
-    Layer* getUILayer(const char *name) {
+    Layer* getUILayer(const char* name) {
         for (auto &l : uiLayers) if (l.name == name) return &l;
         return nullptr;
     }
     TextGooner& getTextGooner() { return textGooner; }
-    TextGooner& getTextGooner(const char *path, int size) {
+    TextGooner& getTextGooner(const char* path, int size) {
         if (!path || *path == '\0' || size <= 0) {
             return textGooner;
         }
@@ -1546,14 +1531,14 @@ public:
         textGooners.emplace(std::move(key), std::move(gooner));
         return ref;
     }
-    void setFont(const char *path, int size) {
+    void setFont(const char* path, int size) {
         textGooner.init(path, (float)size);
     }
-    bgfx::TextureHandle loadTexture(const char *path) {
+    bgfx::TextureHandle loadTexture(const char* path) {
         return cacheMan.loadTexture(path);
     }
-    int getImageWidth(const char *path) { return cacheMan.getWidth(path); }
-    int getImageHeight(const char *path) { return cacheMan.getHeight(path); }
+    int getImageWidth(const char* path) { return cacheMan.getWidth(path); }
+    int getImageHeight(const char* path) { return cacheMan.getHeight(path); }
     void preloadTextures(const std::string &dir) { cacheMan.preloadTextures(dir); }
     void preloadSounds(const std::string &dir) { audioEngine.preloadSounds(dir); }
     RectGooner& getRectGooner() { return rectGooner; }

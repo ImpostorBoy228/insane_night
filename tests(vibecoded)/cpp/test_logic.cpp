@@ -17,13 +17,13 @@ struct ConcreteSkibidi : Skibidi {
 static int g_failures = 0;
 static int g_checks = 0;
 
-#define CHECK(cond)                                                          \
-  do {                                                                       \
-    ++g_checks;                                                              \
-    if (!(cond)) {                                                           \
-      ++g_failures;                                                          \
-      std::printf("  [FAIL] %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
-    }                                                                        \
+#define CHECK(cond) \
+  do { \
+    ++g_checks; \
+    if (!(cond)) { \
+      ++g_failures; \
+      std::printf("  [FAIL] %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+    } \
   } while (0)
 
 // ── benchmarking helpers ──────────────────────────────────────
@@ -40,7 +40,7 @@ static long rss_kb() {
   return -1;
 }
 
-static void bench_report(const char *name, double ns_per_op, int iters) {
+static void bench_report(const char* name, double ns_per_op, int iters) {
   std::printf("  %-28s %12.1f ns/op  (%d iters)\n", name, ns_per_op, iters);
 }
 
@@ -69,8 +69,8 @@ static void bench_utf8_decode() {
   const size_t len = sizeof(s) - 1;
   const int iters = 1000000;
   double t = bench_ns([&]() {
-    const char *p = s;
-    const char *end = s + len;
+    const char* p = s;
+    const char* end = s + len;
     uint32_t acc = 0;
     while (p < end) acc += decodeUtf8Codepoint(p, end);
     g_sink += acc;
@@ -94,8 +94,8 @@ static void bench_utf8_ascii_decode() {
   const size_t len = sizeof(s) - 1;
   const int iters = 3000000;
   double t = bench_ns([&]() {
-    const char *p = s;
-    const char *end = s + len;
+    const char* p = s;
+    const char* end = s + len;
     uint32_t acc = 0;
     while (p < end) acc += decodeUtf8Codepoint(p, end);
     g_sink += acc;
@@ -105,9 +105,9 @@ static void bench_utf8_ascii_decode() {
 
 
 static void test_utf8_ascii() {
-  const char *s = "abc";
-  const char *p = s;
-  const char *end = s + 3;
+  const char* s = "abc";
+  const char* p = s;
+  const char* end = s + 3;
   CHECK(decodeUtf8Codepoint(p, end) == 'a');
   CHECK(p == s + 1);
   CHECK(decodeUtf8Codepoint(p, end) == 'b');
@@ -118,40 +118,40 @@ static void test_utf8_ascii() {
 
 static void test_utf8_two_byte() {
   const char s[] = "\xC2\xA2"; // ¢ U+00A2
-  const char *p = s;
-  const char *end = s + 2;
+  const char* p = s;
+  const char* end = s + 2;
   CHECK(decodeUtf8Codepoint(p, end) == 0x00A2);
   CHECK(p == end);
 }
 
 static void test_utf8_three_byte() {
   const char s[] = "\xE0\xA4\xA4"; // त U+0924
-  const char *p = s;
-  const char *end = s + 3;
+  const char* p = s;
+  const char* end = s + 3;
   CHECK(decodeUtf8Codepoint(p, end) == 0x0924);
   CHECK(p == end);
 }
 
 static void test_utf8_four_byte() {
   const char s[] = "\xF0\x9F\x98\x80"; // 😀 U+1F600
-  const char *p = s;
-  const char *end = s + 4;
+  const char* p = s;
+  const char* end = s + 4;
   CHECK(decodeUtf8Codepoint(p, end) == 0x1F600);
   CHECK(p == end);
 }
 
 static void test_utf8_truncated() {
   const char s[] = "\xE0\xA4"; // truncated 3-byte seq
-  const char *p = s;
-  const char *end = s + 2;
+  const char* p = s;
+  const char* end = s + 2;
   CHECK(decodeUtf8Codepoint(p, end) == 0xFFFD);
   CHECK(p == s + 1);
 }
 
 static void test_utf8_overlong() {
   const char s[] = "\xC0\x80"; // overlong encoding of NUL
-  const char *p = s;
-  const char *end = s + 2;
+  const char* p = s;
+  const char* end = s + 2;
   // lenient decoder: masks bits without rejecting overlongs -> NUL
   CHECK(decodeUtf8Codepoint(p, end) == 0x00);
   CHECK(p == s + 2);
@@ -160,32 +160,32 @@ static void test_utf8_overlong() {
 static void test_utf8_bad_continuation() {
   // 0xE0 0x41 0x42: continuation bytes are not validated, bits are just masked
   const char s[] = "\xE0\x41\x42";
-  const char *p = s;
-  const char *end = s + 3;
+  const char* p = s;
+  const char* end = s + 3;
   CHECK(decodeUtf8Codepoint(p, end) == 0x42);
   CHECK(p == s + 3);
 }
 
 static void test_utf8_bad_lead() {
   const char s[] = "\x80"; // continuation byte used as a lead
-  const char *p = s;
-  const char *end = s + 1;
+  const char* p = s;
+  const char* end = s + 1;
   CHECK(decodeUtf8Codepoint(p, end) == 0xFFFD);
   CHECK(p == s + 1);
 }
 
 static void test_utf8_five_byte_lead() {
   const char s[] = "\xF8\x80\x80\x80"; // 5-byte lead is unsupported
-  const char *p = s;
-  const char *end = s + 4;
+  const char* p = s;
+  const char* end = s + 4;
   CHECK(decodeUtf8Codepoint(p, end) == 0xFFFD);
   CHECK(p == s + 1);
 }
 
 static void test_utf8_short_2byte() {
   const char s[] = "\xC2"; // truncated 2-byte seq
-  const char *p = s;
-  const char *end = s + 1;
+  const char* p = s;
+  const char* end = s + 1;
   CHECK(decodeUtf8Codepoint(p, end) == 0xFFFD);
   CHECK(p == s + 1);
 }
@@ -193,16 +193,16 @@ static void test_utf8_short_2byte() {
 static void test_utf8_surrogate_not_rejected() {
   // U+D800 in UTF-8: lenient decoder accepts it (no surrogate check)
   const char s[] = "\xED\xA0\x80";
-  const char *p = s;
-  const char *end = s + 3;
+  const char* p = s;
+  const char* end = s + 3;
   CHECK(decodeUtf8Codepoint(p, end) == 0xD800);
   CHECK(p == s + 3);
 }
 
 static void test_utf8_max_codepoint() {
   const char s[] = "\xF4\x8F\xBF\xBF"; // U+10FFFF
-  const char *p = s;
-  const char *end = s + 4;
+  const char* p = s;
+  const char* end = s + 4;
   CHECK(decodeUtf8Codepoint(p, end) == 0x10FFFF);
   CHECK(p == s + 4);
 }
@@ -212,8 +212,8 @@ static void test_append_utf8_boundaries() {
   for (uint32_t cp : cps) {
     std::string out;
     appendUtf8Codepoint(out, cp);
-    const char *p = out.data();
-    const char *end = out.data() + out.size();
+    const char* p = out.data();
+    const char* end = out.data() + out.size();
     CHECK(decodeUtf8Codepoint(p, end) == cp);
     CHECK(p == end);
   }
@@ -223,16 +223,16 @@ static void test_append_utf8_out_of_range() {
   // cp > U+10FFFF is not clamped; it round-trips (lenient)
   std::string out;
   appendUtf8Codepoint(out, 0x110000);
-  const char *p = out.data();
-  const char *end = out.data() + out.size();
+  const char* p = out.data();
+  const char* end = out.data() + out.size();
   CHECK(decodeUtf8Codepoint(p, end) == 0x110000);
   CHECK(p == end);
 }
 
 static void test_append_utf8_byte_lengths() {
   std::string out;
-  appendUtf8Codepoint(out, 0x41);    CHECK(out.size() == 1);
-  out.clear(); appendUtf8Codepoint(out, 0xA2);   CHECK(out.size() == 2);
+  appendUtf8Codepoint(out, 0x41); CHECK(out.size() == 1);
+  out.clear(); appendUtf8Codepoint(out, 0xA2); CHECK(out.size() == 2);
   out.clear(); appendUtf8Codepoint(out, 0x0924); CHECK(out.size() == 3);
   out.clear(); appendUtf8Codepoint(out, 0x1F600); CHECK(out.size() == 4);
 }
@@ -242,8 +242,8 @@ static void test_append_utf8_roundtrip() {
   for (uint32_t cp : cps) {
     std::string out;
     appendUtf8Codepoint(out, cp);
-    const char *p = out.data();
-    const char *end = out.data() + out.size();
+    const char* p = out.data();
+    const char* end = out.data() + out.size();
     CHECK(decodeUtf8Codepoint(p, end) == cp);
     CHECK(p == end);
   }

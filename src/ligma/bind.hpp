@@ -62,26 +62,26 @@ inline void ligma_bind(sol::state& luaState, Hell_Machina& engine) {
             return element;
         },
         "visible", sol::property([](Layer& self) { return self.visible; },
-                                 [](Layer& self, bool isVisible) { self.visible = isVisible; }),
+            [](Layer& self, bool isVisible) { self.visible = isVisible; }),
         "clear", [](Layer& self) { self.clear(); }
     );
 
     luaState.new_usertype<Rectangle>("Rect",
-        "onClick",   [&](Rectangle& self, const sol::protected_function& callback) {
+        "onClick", [&](Rectangle& self, const sol::protected_function& callback) {
             self.onClick = bind_click_callback(callback);
         }
     );
     luaState.new_usertype<Image>("Img",
-        "onClick",   [&](Image& self, const sol::protected_function& callback) {
+        "onClick", [&](Image& self, const sol::protected_function& callback) {
             self.onClick = bind_click_callback(callback);
         }
     );
     luaState.new_usertype<Text>("Txt",
-        "onClick",   [&](Text& self, const sol::protected_function& callback) {
+        "onClick", [&](Text& self, const sol::protected_function& callback) {
             self.onClick = bind_click_callback(callback);
         },
-        "reveal",    [](Text& self, float speed) { self.startReveal(speed); },
-        "showAll",   [](Text& self) { self.showAll(); },
+        "reveal", [](Text& self, float speed) { self.startReveal(speed); },
+        "showAll", [](Text& self) { self.showAll(); },
         "isRevealing", [](Text& self) { return self.isRevealing(); }
     );
 
@@ -117,9 +117,9 @@ inline void ligma_bind(sol::state& luaState, Hell_Machina& engine) {
     luaState.set_function("setFrameLimit", [&](int limit) { engine.setFrameLimit(limit); });
 
     // engine-bound helpers
-    luaState.set_function("addUILayer",    [&](const char* layerName) -> Layer& { return engine.addUILayer(layerName); });
+    luaState.set_function("addUILayer", [&](const char* layerName) -> Layer& { return engine.addUILayer(layerName); });
     luaState.set_function("addSceneLayer", [&](const char* layerName) -> Layer& { return engine.addSceneLayer(layerName); });
-    luaState.set_function("getUILayer",    [&](const char* layerName) -> Layer* { return engine.getUILayer(layerName); });
+    luaState.set_function("getUILayer", [&](const char* layerName) -> Layer* { return engine.getUILayer(layerName); });
     luaState.set_function("getSceneLayer", [&](const char* layerName) -> Layer* { return engine.getSceneLayer(layerName); });
     luaState.set_function("getTextGooner", sol::overload(
         [&]() -> TextGooner& { return engine.getTextGooner(); },
