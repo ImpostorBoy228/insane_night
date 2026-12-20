@@ -11,6 +11,7 @@ insane_night
 insane_night_tests
 main.s
 compile_commands.json
+compile_commands.events.json
 .cache/
 .tmp
 *.dis

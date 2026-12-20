@@ -2,6 +2,7 @@ CC ?= gcc
 CXX ?= g++
 PKG_CONFIG ?= pkg-config
 SUDO ?= sudo
+BEAR ?= bear
 
 LUA_VERSION ?= 5.4.8
 SOLOUD_VERSION ?= 20200207
@@ -81,7 +82,7 @@ ALL_SHADER_OUTPUTS = $(VS_OUTPUTS) $(FS_OUTPUTS)
 .PHONY: FORCE # 😈😈😈
 FORCE:
 
-.PHONY: all clean tests deps bgfx sdl shaders clean-shaders rebuild
+.PHONY: all clean tests deps bgfx sdl shaders clean-shaders rebuild compile_commands.json compdb
 
 all: insane_night
 
@@ -195,6 +196,10 @@ clean: clean-shaders
 	rm -f $(SRC_DIR)/*.o $(SRC_DIR)/ligma/*.o '$(TESTS_DIR)'/*.o
 	find $(LUA_DIR)/src $(SOLOUD_DIR)/src $(EXT_DIR)/tsfont -name '*.o' -delete 2>/dev/null || true
 	rm -f insane_night insane_night_tests
+
+compdb:
+	@$(MAKE) clean
+	$(BEAR) -- $(MAKE) all
 
 rebuild:
 	@$(MAKE) clean
