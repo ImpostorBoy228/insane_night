@@ -42,7 +42,7 @@ jobs:
 
       - name: Install build dependencies
         run: |
-          sudo ./scripts/install-build-deps.sh
+          sudo ./install-build-deps.sh
           sudo apt-get install -y --no-install-recommends gcc-14 g++-14
 
       - name: Select C++26 toolchain

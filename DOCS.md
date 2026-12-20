@@ -1,6 +1,6 @@
 # Insane Night — Developer Documentation
 
-> Real documentation for real developers. Last updated: 28 Jul 2026.
+> Real documentation for real developers. Last updated: 2026-12-20.
 
 ---
 
@@ -25,17 +25,17 @@
 
 ## 1. Project Overview
 
-**Insane Night** is a 2D visual novel engine written in C++23 with Lua 5.4 scripting. It renders via bgfx (OpenGL), uses SDL3 for windowing/input, SoLoud for audio, and FreeType2 via tsfont for font rendering.
+**Insane Night** is a 2D visual novel engine written in C++ (gnu++26) with Lua 5.4 scripting. It renders via bgfx (Vulkan renderer selected in `main.cpp`), uses SDL3 for windowing/input, SoLoud for audio, and FreeType2 via tsfont for font rendering.
 
 ```
-Language    C++23, Lua 5.4, GLSL shaders
-Build       CMake 3.20+ + Ninja, GCC 16.1.1 / Clang
-Rendering   bgfx (OpenGL) + bimg + stb_image
+Language    C++ (gnu++26), Lua 5.4, GLSL/bgfx shaders (.sc)
+Build       Make + Ninja/CMake deps, GCC/Clang
+Rendering   bgfx + bimg + bx + stb_image
 Windowing   SDL3 (pre-release 3.4.0)
-Audio       SoLoud 20200207 (miniaudio backend)
+Audio       SoLoud (miniaudio backend)
 Fonts       tsfont (FreeType2 wrapper) + FreeType2
 Scripting   sol2 (C++→Lua binding)
-JSON        nlohmann/json (C++) + rxi/json.lua (Lua)
+Data        SON (dialogue script), JSON (settings/save), nlohmann/json (C++) + rxi/json.lua (Lua)
 ```
 
 ### Source Layout
@@ -43,7 +43,7 @@ JSON        nlohmann/json (C++) + rxi/json.lua (Lua)
 ```
 src/
 ├── main.cpp                  Entry point, game loop
-├── heck.hpp                  Monolithic engine header (1506 lines)
+├── heck.hpp                  Monolithic engine header
 ├── heck.cpp                  Engine implementation + STB_IMAGE_IMPLEMENTATION
 ├── audio_unc.hpp/cpp         SoLoud audio wrapper
 ├── tsfont_wrapper.hpp        C++ wrapper for tsfont C API
@@ -56,13 +56,13 @@ scripts/
 ├── sscreen.lua               Main menu scene ("menu")
 ├── game.lua                  Visual novel scene ("gay")
 ├── settings.lua              Settings scene
-├── script.json               Dialogue tree (JSON nodes)
+├── script.son                Dialogue tree (SON format)
 ├── settings.json             Persisted settings
 ├── state.json                Saved game state
 └── libs/json.lua             Pure Lua JSON encoder/decoder
 assets/
 ├── *.png / *.jpg / *.mp3 / *.ttf   Game assets
-external/                     Submodules + prebuilt libs
+external/                     Submodules + vendored libs
 ```
 
 ---
@@ -75,16 +75,16 @@ The engine uses a **two-layer architecture**:
 ┌──────────────────────────────────────────────────┐
 │                    Lua Layer                      │
 │  Scene management, UI layout, dialogue logic      │
-│  game.lua, sscreen.lua, settings.lua              │
+│  main.lua, sscreen.lua, game.lua, settings.lua    │
 │                                                    │
 │  Calls C++ functions via sol2 bindings:            │
 │  addUILayer, addTextF, loadTexture, etc.           │
 └──────────────┬───────────────────────────────────┘
-               │ sol2 bindings (bind.hpp)
-               ▼
+                │ sol2 bindings (src/ligma/bind.hpp)
+                ▼
 ┌──────────────────────────────────────────────────┐
 │                   C++ Engine                      │
-│  hell_machina (Hell_Machina)                      │
+│  Hell_Machina                                     │
 │    ├── Sigma (SDL window)                         │
 │    ├── Amogus (bgfx context)                      │
 │    ├── CacheMan (texture cache)                   │
@@ -100,56 +100,64 @@ The engine uses a **two-layer architecture**:
 
 ### Key Design Decisions
 
-- **C++ renders, Lua decides**: All rendering primitives are C++. All layout, logic, and flow control is Lua.
-- **No immediate mode**: Elements are created via `Layer::add<T>()`, stored, and rendered each frame through `collect(JohnPork&)`.
-- **Batch rendering**: All draw calls in a frame are batched by shader/texture/state via `JohnPork`, then flushed with transient vertex buffers.
-- **Two render passes**: scene layers (game world) render first, UI layers overlay on top.
+- **C++ renders, Lua decides**: Rendering primitives are C++. Layout, logic, and flow control are Lua.
+- **Retained elements, batched draw**: Elements are created via `Layer::add<T>()`, stored, and rendered each frame through `collect(JohnPork&)`.
+- **Batch rendering**: Draw calls in a frame are batched by shader/texture/state via `JohnPork`, then flushed with transient vertex buffers.
+- **Two render passes**: scene layers render first, UI layers overlay on top.
 - **Z-sorting**: Items within a layer are sorted by `zindex` ascending (lower = behind).
 
 ---
 
 ## 3. Engine Initialization & Main Loop
 
-### Startup Sequence (main.cpp)
+### Startup Sequence (`src/main.cpp`)
 
 ```
-1. LigmaEngine.Init()           — open sol2, load Lua libs
-2. Hell_Machina.Init()         — create window, bgfx, shaders, audio
-3. preloadTextures("assets")   — async decode via std::async
-4. preloadSounds("assets")     — load all audio files
-5. ligma_bind(lua, engine)      — register 19 functions + 8 usertypes in Lua
-6. ExecuteFile("main.lua")     — boot Lua, which loads sub-scenes
-7. Game loop (while gooning)
+1. LigmaEngine.Init()           — create sol2 state, open Lua libs
+2. Hell_Machina.init(...)       — create SDL window, init bgfx (Vulkan), shaders, audio
+3. preloadTextures("assets")    — async decode via std::async, GPU upload on main thread
+4. preloadSounds("assets")      — load/cache audio files
+5. ligma_bind(lua, engine)      — register Lua globals + usertypes
+6. ExecuteFile("scripts/main.lua") — boot Lua (loads scenes, settings, applies settings)
+7. Game loop (while engine.gooning)
 ```
 
-### Game Loop (main.cpp:35-119)
+Current init call:
+
+```cpp
+engine.init("heck", 1920, 1080, bgfx::RendererType::Vulkan);
+```
+
+### Game Loop (`src/main.cpp`)
 
 ```
 while (engine.gooning):
-  1. Calculate dt = frameStart - prevFrame
+  1. Calculate dt from steady_clock
   2. SDL_PollEvent → dispatch:
-     - SDL_EVENT_QUIT / CLOSE_REQUESTED → gooning = false
-     - SDL_EVENT_KEY_DOWN (ESC → exit, else → lua.onKeyDown(key))
-     - SDL_EVENT_WINDOW_RESIZED → engine.resize() + lua.onResize()
-     - FOCUS / MINIMIZE / RESTORE → windowActive tracking
-  3. engine.handleEvent(event)  — hit-test clicks on all layers
-  4. if windowActive:
-       engine.update(dt)        — update all Skibidi (reveal anims etc.)
-       engine.frame()           — render scene + UI passes
+     - QUIT / WINDOW_CLOSE_REQUESTED → gooning = false
+     - KEY_DOWN: ESC exits, otherwise calls lua.onKeyDown(key)
+     - WINDOW_RESIZED / PIXEL_SIZE_CHANGED → engine.resize() + lua.onResize(w, h)
+     - FOCUS_GAINED / RESTORED / EXPOSED → windowActive = true
+     - FOCUS_LOST / MINIMIZED → windowActive = false
+  3. engine.handleEvent(event)  — hit-test clicks on layers
+  4. engine.update(dt)
+     if windowActive:
+        engine.frame()
      else:
-       SDL_DelayNS(50ms)        — idle when minimized
-  5. lua.onFrame(dt)            — Lua per-frame callback
+        engine.frame()
+        SDL_DelayNS(50ms)        — throttle when inactive/minimized
+  5. lua.onFrame(dt)
   6. Frame limiter (if frameLimit > 0):
-       coarse SDL_DelayNS + spin-wait std::this_thread::yield
+        coarse SDL_DelayNS + short yield spin-wait to hit deadline
 ```
 
-### Hell_Machina::frame() rendering flow (heck.cpp:73-99)
+### Render Flow (`Hell_Machina::frame()`)
 
 ```
-1. Handle pending fullscreen change (debounced 500ms)
-2. pork.clear() + pork.reserve() — prepare batch renderer
-3. scenePass.begin() → for each sceneLayer: collect(pork) → pork.flush(scenePass.id)
-4. uiPass.begin()   → for each uiLayer:    collect(pork) → pork.flush(uiPass.id)
+1. Handle pending fullscreen change (debounced)
+2. pork.clear() + pork.reserve()
+3. scenePass.begin() → collect visible scene layers → pork.flush(scenePass.id)
+4. uiPass.begin()    → collect visible UI layers    → pork.flush(uiPass.id)
 5. bgfx::frame()
 ```
 
@@ -157,41 +165,45 @@ while (engine.gooning):
 
 ## 4. Gooner System: Adding New Renderers
 
-A "Gooner" is an engine component that owns a bgfx shader program, a vertex layout definition, and optionally a sampler uniform. Gooners are the rendering backends that Skibidi elements use.
+A "Gooner" is an engine component that owns a bgfx shader program, vertex layout, and optionally sampler uniforms. Gooners are the rendering backends used by Skibidi elements.
 
 ### Existing Gooners
 
 | Gooner | Shaders | Vertex Format | Used By | Purpose |
 |--------|---------|---------------|---------|---------|
-| `RectGooner` | `vs_rect` + `fs_rect` | Position(vec2) + Color0(u8vec4) = 12 bytes | `Rectangle` | Solid-color filled rectangles |
-| `ImageGooner` | `vs_image` + `fs_image` | Position(vec2) + TexCoord0(vec2) + Color0(u8vec4) = 20 bytes | `Image` | Textured images |
-| `TextGooner` | `vs_text` + `fs_text` | Position(vec2) + TexCoord0(vec2) + Color0(u8vec4) = 20 bytes | `Text` | Font atlas + glyph rendering |
+| `RectGooner` | `vs_rect` + `fs_rect` | Position(vec2) + Color0(u8vec4) | `Rectangle` | Solid-color rectangles |
+| `ImageGooner` | `vs_image` + `fs_image` | Position(vec2) + TexCoord0(vec2) + Color0(u8vec4) | `Image` | Textured images |
+| `TextGooner` | `vs_text` + `fs_text` | Position(vec2) + TexCoord0(vec2) + Color0(u8vec4) | `Text` | Font atlas + glyph quads |
 
 ### How to Create a New Gooner
 
-Let's say you want a `RoundedRectGooner` that renders rounded rectangles with a custom shader.
+Example: `RoundedRectGooner`.
 
-**Step 1: Write shaders** in `src/shaders/`:
+**1. Write shaders** in `src/shaders/`:
 
 ```
-src/shaders/vs_rounded.sc     — vertex shader
-src/shaders/fs_rounded.sc     — fragment shader
+src/shaders/vs_rounded.sc
+src/shaders/fs_rounded.sc
 ```
 
-**Step 2: Compile shaders** — run `make shaders` to generate `.bin.h` files.
+**2. Compile shaders**:
 
-**Step 3: Create the Gooner class** in `heck.hpp`:
+```bash
+make shaders
+```
+
+This generates `*.bin.h` files.
+
+**3. Create the Gooner class** (in `src/heck.hpp`):
 
 ```cpp
 class RoundedRectGooner {
-    bgfx::ProgramHandle program;
+    bgfx::ProgramHandle program = BGFX_INVALID_HANDLE;
     bgfx::VertexLayout layout;
 public:
     bool init() {
-        bgfx::ShaderHandle vsh = bgfx::createShader(
-            bgfx::makeRef(vs_rounded, sizeof(vs_rounded)));
-        bgfx::ShaderHandle fsh = bgfx::createShader(
-            bgfx::makeRef(fs_rounded, sizeof(fs_rounded)));
+        bgfx::ShaderHandle vsh = bgfx::createShader(bgfx::makeRef(vs_rounded, sizeof(vs_rounded)));
+        bgfx::ShaderHandle fsh = bgfx::createShader(bgfx::makeRef(fs_rounded, sizeof(fs_rounded)));
         program = bgfx::createProgram(vsh, fsh, true);
 
         layout.begin()
@@ -210,63 +222,56 @@ public:
 };
 ```
 
-**Step 4: Add to Hell_Machina** (heck.hpp ~line 1425):
+**4. Add to `Hell_Machina`** (`src/heck.hpp`):
 
-```cpp
-class Hell_Machina {
-    // ... existing members ...
-    RoundedRectGooner roundedGooner;
-public:
-    // ... in init():
-    roundedGooner.init();
-    // Add getter:
-    RoundedRectGooner& getRoundedRectGooner() { return roundedGooner; }
-};
-```
+- add member
+- initialize in `init()`
+- expose getter
+- destroy in shutdown path
 
-**Step 5: Register in Lua bindings** (bind.hpp):
+**5. Register in Lua bindings** (`src/ligma/bind.hpp`) if Lua needs it:
 
 ```cpp
 luaState.new_usertype<RoundedRectGooner>("RoundedRectGooner");
-luaState.set_function("getRoundedRectGooner",
-    [&]() -> RoundedRectGooner& { return engine.getRoundedRectGooner(); });
+luaState.set_function("getRoundedRectGooner", [&]() -> RoundedRectGooner& {
+    return engine.getRoundedRectGooner();
+});
 ```
 
-**Step 6: Use from Lua:**
+**6. Use from Lua** (only after adding a matching Layer/element API):
 
 ```lua
 local rr = getRoundedRectGooner()
-layer:addRoundedRect(rr, 0.1, 0.1, 0.3, 0.3, 0xffffffff, 5)
+-- example only; requires corresponding binding + element type
 ```
 
 ---
 
 ## 5. Skibidi System: Adding New UI Elements
 
-`Skibidi` is the abstract base class for all renderable/clickable UI elements.
+`Skibidi` is the abstract base class for renderable/clickable UI elements.
 
-### Skibidi Interface (heck.hpp:460-490)
+### Skibidi Interface (conceptual)
 
 ```cpp
 class Skibidi {
 public:
-    Skibidi(string_view type, int32_t zindex);
+    Skibidi(std::string_view type, int32_t zindex);
     virtual ~Skibidi();
-    virtual void Build() = 0;                        // One-time setup after construction
-    virtual void collect(JohnPork& pork) = 0;        // Emit geometry each frame
-    virtual void onResize(int pw, int ph) {}         // Window resize notification
-    virtual void update(float dt) {}                 // Per-frame update
+    virtual void Build() = 0;                 // one-time setup after construction
+    virtual void collect(JohnPork& pork) = 0; // emit geometry each frame
+    virtual void onResize(int pw, int ph);    // window resize notification
+    virtual void update(float dt);            // per-frame update
 
-    int32_t zindex;                                  // Sort order (lower = behind)
-    bool visible = true;                             // Visibility toggle
-
-    std::function<void()> onClick;                   // Click callback
-    float hitX = 0, hitY = 0, hitW = 0, hitH = 0;   // Hitbox in screen coords
+    int32_t zindex;
+    bool visible = true;
+    std::function<void()> onClick;
+    float hitX, hitY, hitW, hitH;             // hitbox in screen coords
 
     void setHitbox(float x, float y, float w, float h);
     bool hitTest(float mx, float my) const;
 
-    bool hasFrac = false;                            // Fractional positioning
+    bool hasFrac = false;
     float frx, fry, frw, frh;
     void setFrac(float rx, float ry, float rw, float rh);
 };
@@ -274,27 +279,28 @@ public:
 
 ### How to Create a New Skibidi Subclass
 
-Let's create a `RoundedRect` element that uses our hypothetical `RoundedRectGooner`.
+1. Inherit from `Skibidi`.
+2. Store references/data needed for rendering.
+3. Implement `Build()` (can be empty).
+4. Implement `collect(JohnPork&)` to push vertices/indices.
+5. Implement `onResize()` if the element supports fractional positioning.
+6. Add a `Layer` convenience method.
+7. Expose a Lua usertype/method in `bind.hpp` if needed.
+
+Minimal pattern:
 
 ```cpp
 class RoundedRect : public Skibidi {
-    RoundedRectGooner &gooner;
+    RoundedRectGooner& gooner;
     float x, y, w, h;
     uint32_t color;
-    float radius;
 public:
-    RoundedRect(RoundedRectGooner &gooner,
-                float x, float y, float w, float h,
-                uint32_t color, float radius, int32_t zindex)
-        : Skibidi("roundedrect", zindex)
-        , gooner(gooner), x(x), y(y), w(w), h(h)
-        , color(color), radius(radius)
-    {
+    RoundedRect(RoundedRectGooner& gooner, float x, float y, float w, float h, uint32_t color, int32_t zindex)
+        : Skibidi("roundedrect", zindex), gooner(gooner), x(x), y(y), w(w), h(h), color(color) {
         setHitbox(x, y, w, h);
     }
 
     void Build() override {}
-
     void onResize(int pw, int ph) override {
         if (hasFrac) {
             x = frx * pw; y = fry * ph;
@@ -302,135 +308,87 @@ public:
             setHitbox(x, y, w, h);
         }
     }
-
-    void collect(JohnPork &pork) override {
-        struct Vertex { float x, y; uint32_t color; };
-        Vertex verts[4] = {
-            {x,     y,      color},
-            {x + w, y,      color},
-            {x + w, y + h,  color},
-            {x,     y + h,  color},
-        };
-        uint16_t idxs[6] = {0, 1, 2, 0, 2, 3};
-
-        BatchKey key;
-        key.program    = gooner.getProgram();
-        key.texUniform = BGFX_INVALID_HANDLE;
-        key.tex        = BGFX_INVALID_HANDLE;
-        key.layout     = &gooner.getLayout();
-        key.state      = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_BLEND_ALPHA;
-
-        pork.pushGeometry(key, verts, 4, sizeof(Vertex), idxs, 6);
+    void collect(JohnPork& pork) override {
+        // pushGeometry(...) with gooner layout/program/state
     }
 };
 ```
 
-### Add Convenience Method to Layer (heck.hpp ~1189)
-
-```cpp
-RoundedRect* addRoundedRect(RoundedRectGooner& gooner,
-    float x, float y, float w, float h,
-    uint32_t color, float radius, int32_t zindex)
-{
-    return add<RoundedRect>(gooner, x, y, w, h, color, radius, zindex);
-}
-```
-
-### Register in Lua Bindings (bind.hpp)
-
-```cpp
-luaState.new_usertype<RoundedRect>("RoundedRect",
-    "onClick",   [&](RoundedRect& self, const sol::protected_function& cb) {
-        self.onClick = bind_click_callback(cb);
-    },
-    "setHitbox", &Skibidi::setHitbox
-);
-
-// In Layer usertype:
-"addRoundedRect", [](Layer& self, RoundedRectGooner& g,
-    float x, float y, float w, float h,
-    uint32_t color, float radius, int32_t z)
-{
-    return self.addRoundedRect(g, x, y, w, h, color, radius, z);
-},
-```
-
 ### Internal Workings
 
-**Z-sorting**: Items are sorted ascending by `zindex` via `std::sort` in `ensureSorted()`, called lazily before `collect()` and `pickClickHandler()`. Lower zindex renders first (behind).
-
-**Hit testing** (`pickClickHandler`):
-1. Only triggers on `SDL_EVENT_MOUSE_BUTTON_DOWN` + `SDL_BUTTON_LEFT`
-2. Iterates items in **reverse** z-order (topmost first)
-3. For each visible item with non-null `onClick`, calls `hitTest(mx, my)`
-4. Falls through to `Clickable` list if no Skibidi matches
-
-**Fractional positioning** (`setFrac`):
-- Stores relative coordinates (0.0–1.0 range)
-- `onResize` multiplies by window dimensions to compute absolute pixel positions
-- Used by all `add*F` Lua methods for responsive layouts
+- **Z-sorting**: items are sorted ascending by `zindex` lazily before collect/hit-test.
+- **Hit testing**: on left mouse button down, layers test visible elements in reverse z-order (topmost first). If no element handles it, clickable zones are tested.
+- **Fractional positioning**: `setFrac()` stores relative coordinates; `onResize()` recomputes absolute pixel coordinates.
 
 ---
 
 ## 6. Layer System
 
-Layers are containers for Skibidi elements and Clickable zones. They are organized into two deques in Hell_Machina:
+Layers are containers for `Skibidi` elements and invisible clickable zones. `Hell_Machina` owns:
 
-- **Scene layers** (`sceneLayers`): rendered first (behind)
-- **UI layers** (`uiLayers`): rendered second (overlay)
+- `sceneLayers` (rendered first)
+- `uiLayers` (rendered on top)
 
-### Layer API (heck.hpp:1156-1262)
+### C++ Layer API (actual)
 
 ```cpp
 class Layer {
-    std::vector<std::unique_ptr<Skibidi>> items;
-    std::vector<Clickable> clickables;
 public:
-    void clear();                                      // Remove all items + clickables
-    void ensureSorted();                               // Sort items by zindex
+    bool visible = true;
 
-    // Template method — create any Skibidi subclass
+    void clear();
+    void ensureSorted();
+
     template<typename T, typename... Args>
     requires std::derived_from<T, Skibidi>
     T* add(Args&&... args);
 
-    // Convenience wrappers
-    Text* addText(TextGooner&, const char*, float x, float y, uint32_t color, int32_t z);
-    Rectangle* addRectangle(RectGooner&, float x, float y, float w, float h, uint32_t color, int32_t z);
-    Image* addImage(ImageGooner&, bgfx::TextureHandle, float x, float y, float w, float h, uint32_t color, int32_t z);
+    Text* addText(TextGooner& gooner, const char* text, float x, float y, uint32_t color, int32_t zindex);
+    Rectangle* addRectangle(RectGooner& gooner, float x, float y, float w, float h, uint32_t color, int32_t zindex);
+    Image* addImage(ImageGooner& gooner, bgfx::TextureHandle tex, float x, float y, float w, float h, uint32_t color, int32_t zindex);
 
-    // Invisible clickable zones (no visual element)
     void addClickable(float x, float y, float w, float h, std::function<void()> cb);
     void addClickableF(float rx, float ry, float rw, float rh, int pw, int ph, std::function<void()> cb);
 
-    // Window resize propagation
     void onResize(int pw, int ph);
-
-    // Collect all visible items' geometry into JohnPork
     void collect(JohnPork& pork);
-
-    // Event handling
     bool pickClickHandler(const SDL_Event& ev, std::function<void()>& callback);
     bool handleEvent(const SDL_Event& ev);
     void update(float dt);
 };
 ```
 
+### Lua-exposed Layer API (actual)
+
+The current Lua binding (`src/ligma/bind.hpp`) exposes:
+
+```lua
+layer:addTextF(gooner, text, rx, ry, color, zIndex)          -- returns Txt
+layer:addRectF(gooner, rx, ry, rw, rh, color, zIndex)        -- returns Rect
+layer:addImageF(gooner, texture, rx, ry, rw, rh, color, zIndex) -- returns Img
+layer:clear()
+layer.visible = true / false
+```
+
+Notes:
+- `addTextF/addRectF/addImageF` take **fractional** coordinates (0.0–1.0).
+- Absolute C++ methods (`addText`, `addRectangle`, `addImage`) and clickable-zone helpers exist in C++, but are **not currently bound to Lua**.
+- `addTextF` also computes a baseline bias using the font metrics so text placement is consistent.
+
 ### Common Layer Patterns
 
-**Creating layers from Lua:**
+**Create/get layers from Lua:**
+
 ```lua
-local ui = addUILayer("my_layer")    -- creates UI layer (on top)
-local sc = addSceneLayer("my_scene") -- creates scene layer (behind)
+local ui = addUILayer("my_layer")
+local sc = addSceneLayer("my_scene")
+
+local ui2 = getUILayer("my_layer")    -- nil if not found
+local sc2 = getSceneLayer("my_scene")
 ```
 
-**Getting existing layers:**
-```lua
-local ui = getUILayer("my_layer")    -- returns nil if not found
-local sc = getSceneLayer("my_scene")
-```
+**Scene switching pattern (`scripts/main.lua`):**
 
-**Layer lifecycle in scene switching** (main.lua):
 ```lua
 function switchTo(name)
     currentSceneName = name
@@ -449,24 +407,19 @@ function switchTo(name)
 end
 ```
 
-### Clickable Zones vs Skibidi.onClick
-
-- **Skibidi.onClick**: Set on individual Text/Rectangle/Image elements. The element's `hitTest()` uses its stored `hitX, hitY, hitW, hitH`.
-- **Clickable zones**: Invisible rectangular areas stored separately in `clickables` vector. Tested after all Skibidi items.
-
-Both are checked in reverse z-order / insertion order.
+On window resize, `main.lua` re-renders the active scene by clearing and calling its scene function again (`scrender()`).
 
 ---
 
 ## 7. Texture & Resource Management
 
-### CacheMan (heck.hpp:104-211)
+### CacheMan
 
-Central texture cache. Loads images via stb_image (fast path) or bimg (fallback for uncommon formats).
+Central texture cache. Loads images via stb_image (fast path) or bimg fallback.
 
 ```cpp
 class CacheMan {
-    bgfx::TextureHandle loadTexture(const char* path, int* outW=nullptr, int* outH=nullptr);
+    bgfx::TextureHandle loadTexture(const char* path, int* outW = nullptr, int* outH = nullptr);
     int getWidth(const char* path);
     int getHeight(const char* path);
     void preloadTextures(const std::string& dir);
@@ -475,174 +428,160 @@ class CacheMan {
 ```
 
 **Load behavior:**
-1. Check `textures` map by path string — return cached handle if valid
-2. Miss: call `loadTextureUncached(path)`:
-   - Try `stbi_load` (fast RGBA8 path)
-   - Fallback to `bimg::imageParse` + `bimg::imageConvert` to RGBA8
-3. On success: create `bgfx::Texture2D` with `bgfx::TextureFormat::RGBA8`, cache it
-4. On failure: return `BGFX_INVALID_HANDLE` (idx == 65535)
+1. Check cache by path; return cached handle if valid.
+2. Try `stbi_load` (RGBA8 fast path).
+3. Fallback to `bimg::imageParse` + convert to RGBA8.
+4. Create bgfx RGBA8 texture and cache it.
+5. On failure return `BGFX_INVALID_HANDLE` (`idx == 65535`).
 
-**Preload:** Uses `std::async` to decode images in parallel, then uploads to GPU serially on the main thread.
+**Preload:** decodes files in parallel with `std::async`, then uploads textures serially on the main thread.
 
 **From Lua:**
+
 ```lua
 local tex = loadTexture("assets/background.png")
 if tex.idx ~= 65535 then
-    -- texture loaded successfully
+    -- valid texture
 end
+
 local w = getImageWidth("assets/background.png")
 local h = getImageHeight("assets/background.png")
 ```
 
-### Batching with JohnPork (heck.hpp:238-305)
+### Batching with JohnPork
 
-`JohnPork` collects geometry from all Skibidi elements and batches draw calls by matching `BatchKey` fields:
-
-```cpp
-struct BatchKey {
-    bgfx::ProgramHandle         program;
-    bgfx::UniformHandle         texUniform;
-    bgfx::TextureHandle         tex;
-    const bgfx::VertexLayout   *layout;
-    uint64_t                    state;
-    uint32_t                    samplerFlags;
-};
-```
-
-Batches are matched by all 6 fields (exact match). Different textures → different batches. For efficient rendering, try to share textures when possible.
+`JohnPork` collects geometry from elements and batches draw calls by `BatchKey` fields (program, sampler uniform, texture, layout, state, sampler flags). Different textures/states usually mean different batches.
 
 ---
 
 ## 8. Audio System
 
-### AudioEngine API (audio_unc.hpp/cpp)
+### AudioEngine (`src/audio_unc.hpp/cpp`)
 
 ```cpp
 class AudioEngine {
     bool init();
     void deinit();
-    void setGlobalVolume(float volume);          // clamped [0, 1]
-    uint32_t playSound(string_view path, bool singleInstance = true);
+    void setGlobalVolume(float volume); // clamped [0, 1]
+    uint32_t playSound(std::string_view path, bool singleInstance = true);
     void stopSound(uint32_t soundId);
     void stopAllSounds();
-    void preloadSounds(const string& dir);
+    void preloadSounds(const std::string& dir);
 };
 ```
 
+**Behavior notes:**
+- Sounds are loaded/cached on demand (`.mp3/.wav/.ogg`).
+- `singleInstance=true` stops previous instance of the same sound before replaying.
+- `playSound` returns a handle (`0` on failure).
+
 **From Lua:**
+
 ```lua
 local audio = getAudioEngine()
 audio:setVolume(0.5)
-local id = audio:playSound("assets/pablo_.mp3", true)  -- single instance
+
+local id = audio:playSound("assets/pablo_.mp3", true)
 audio:stopSound(id)
 audio:stopAllSounds()
 ```
-
-**Sound cache:** Sounds are loaded into `unordered_map<string, unique_ptr<SoLoud::Wav>>` on first access and cached. `preloadSounds("assets")` loads all .mp3/.wav/.ogg files recursively.
 
 ---
 
 ## 9. Lua Bindings Reference
 
+This section documents the bindings currently registered in `src/ligma/bind.hpp`.
+
 ### Global Functions
 
-| Lua Name | C++ Signature | Description |
+| Lua | Signature | Description |
 |---|---|---|
-| `loadTexture(path)` | `(string) → TextureHandle` | Load/cache texture. `idx=65535` = invalid |
-| `getImageWidth(path)` | `(string) → int` | Cached texture width |
-| `getImageHeight(path)` | `(string) → int` | Cached texture height |
-| `getAudioEngine()` | `() → AudioEngine&` | Audio controller |
-| `setFullscreen(bool)` | `(bool)` | Toggle fullscreen |
+| `loadTexture(path)` | `(string) -> TextureHandle` | Load/cache texture (`idx == 65535` = invalid) |
+| `getImageWidth(path)` | `(string) -> int` | Cached texture width |
+| `getImageHeight(path)` | `(string) -> int` | Cached texture height |
+| `getAudioEngine()` | `() -> AudioEngine` | Audio controller |
+| `setFullscreen(bool)` | `(bool)` | Toggle fullscreen (deferred apply) |
 | `setVsync(bool)` | `(bool)` | Toggle vsync |
-| `setVolume(float)` | `(float)` | Master volume 0.0–1.0 |
-| `setFrameLimit(int)` | `(int)` | FPS limit (-1=VSync, 0=unlimited, 30/60/120) |
-| `addUILayer(name)` | `(string) → Layer&` | Create new UI layer |
-| `addSceneLayer(name)` | `(string) → Layer&` | Create new scene layer |
-| `getUILayer(name)` | `(string) → Layer& or nil` | Get existing UI layer |
-| `getSceneLayer(name)` | `(string) → Layer& or nil` | Get existing scene layer |
-| `getTextGooner()` | `() → TextGooner&` | Default font gooner |
-| `getTextGooner(path, size)` | `(string, int) → TextGooner&` | Font gooner by path+size |
-| `getRectGooner()` | `() → RectGooner&` | Rect renderer |
-| `getImageGooner()` | `() → ImageGooner&` | Image renderer |
-| `setFont(path, size)` | `(string, int)` | Reinit default font |
-| `getScreenWidth()` | `() → int` | Window width in pixels |
-| `getScreenHeight()` | `() → int` | Window height in pixels |
-| `fuckOff()` | `()` | Exit game loop |
+| `setVolume(float)` | `(float)` | Master volume (clamped by engine/audio) |
+| `setFrameLimit(int)` | `(int)` | FPS limit (`-1` = use VSync mode in Lua logic, `0` = unlimited, `>0` = cap) |
+| `addUILayer(name)` | `(string) -> Layer` | Create/add UI layer |
+| `addSceneLayer(name)` | `(string) -> Layer` | Create/add scene layer |
+| `getUILayer(name)` | `(string) -> Layer?` | Get existing UI layer or `nil` |
+| `getSceneLayer(name)` | `(string) -> Layer?` | Get existing scene layer or `nil` |
+| `getTextGooner()` | `() -> TextGooner` | Default text renderer/font |
+| `getTextGooner(path, size)` | `(string, int) -> TextGooner` | Font renderer for specific font/size |
+| `getRectGooner()` | `() -> RectGooner` | Rectangle renderer |
+| `getImageGooner()` | `() -> ImageGooner` | Image renderer |
+| `setFont(path, size)` | `(string, int)` | Reinitialize default font |
+| `getScreenWidth()` | `() -> int` | Current window width (pixels) |
+| `getScreenHeight()` | `() -> int` | Current window height (pixels) |
+| `fuckOff()` | `()` | Exit game loop (`engine.gooning = false`) |
 
-### TextureHandle
+### Usertypes
 
+#### `TextureHandle`
 ```lua
-tex.idx  -- uint16: 65535 = BGFX_INVALID_HANDLE
+tex.idx  -- uint16; 65535 means invalid
 ```
 
-### Layer Methods
-
+#### `Layer`
 ```lua
--- Absolute pixel positioning:
-layer:addText(gooner, text, x, y, color, zIndex)          → Txt
-layer:addRectangle(gooner, x, y, w, h, color, zIndex)     → Rect
-layer:addImage(gooner, texture, x, y, w, h, color, zIndex) → Img
-layer:addClickable(x, y, w, h, callback)                   → nil
-
--- Fractional positioning (0.0–1.0 relative to screen):
-layer:addTextF(gooner, text, rx, ry, color, zIndex)        → Txt
-layer:addRectF(gooner, rx, ry, rw, rh, color, zIndex)      → Rect
-layer:addImageF(gooner, texture, rx, ry, rw, rh, color, zIndex) → Img
-layer:addClickableF(rx, ry, rw, rh, callback)              → nil
-
--- Layer control:
-layer:clear()                      -- remove all elements
-layer.visible = true / false        -- show/hide layer
+layer:addTextF(gooner, text, rx, ry, color, zIndex)   -- -> Txt
+layer:addRectF(gooner, rx, ry, rw, rh, color, zIndex) -- -> Rect
+layer:addImageF(gooner, tex, rx, ry, rw, rh, color, zIndex) -- -> Img
+layer:clear()
+layer.visible = true / false
 ```
 
-**Color format:** `0xAABBGGRR` (ABGR, not RGBA).
-
-### Element Types
-
-**Rect (Rectangle)**
+#### `Rect` (`Rectangle`)
 ```lua
-rect:onClick(function() ... end)    -- set click handler
-rect:setHitbox(x, y, w, h)         -- override hit-test area
+rect:onClick(function() ... end)
 ```
 
-**Img (Image)**
+#### `Img` (`Image`)
 ```lua
 img:onClick(function() ... end)
-img:setHitbox(x, y, w, h)
 ```
 
-**Txt (Text)**
+#### `Txt` (`Text`)
 ```lua
 txt:onClick(function() ... end)
-txt:setHitbox(x, y, w, h)
-txt:reveal(speed)                  -- start typewriter reveal (glyphs/sec)
-txt:showAll()                      -- show all text immediately
-txt:isRevealing()                  → boolean
-txt:setRevealCount(n)              -- manually set visible glyph count
+txt:reveal(speed)       -- start typewriter reveal (glyphs/sec)
+txt:showAll()           -- reveal all text immediately
+txt:isRevealing()       -- boolean
 ```
 
-### TextGooner
-
+#### `TextGooner`
 ```lua
-gooner:measureText(text)           → float (pixel width)
-gooner:getLineHeight()             → float (pixel line height)
+gooner:measureText(text)  -- pixel width
+gooner:getLineHeight()    -- pixel line height
 ```
 
-### AudioEngine
-
+#### `AudioEngine`
 ```lua
-audio:playSound(path, singleInstance?)  → uint32 (handle or 0 on fail)
+audio:playSound(path, singleInstance?)  -- returns handle (0 on fail)
 audio:stopSound(handle)
 audio:stopAllSounds()
-audio:setVolume(0.0–1.0)
+audio:setVolume(0.0..1.0)
 ```
 
 ### Lua Callbacks (called from C++)
 
 ```lua
-function onKeyDown(key)     -- SDL keycode on any key press
-function onResize(w, h)     -- window resize event
-function onFrame(dt)        -- every frame after rendering (dt in seconds)
+function onKeyDown(key)   -- SDL keycode
+function onResize(w, h)   -- window resize
+function onFrame(dt)      -- called every frame (dt in seconds)
+```
+
+### Color Format
+
+Colors are `uint32` in **ABGR** format (`0xAABBGGRR`).
+
+```lua
+0xffffffff  -- white
+0xff000000  -- black (opaque)
+0xdd101014  -- semi-transparent dark
+0x00000000  -- fully transparent
 ```
 
 ---
@@ -651,28 +590,26 @@ function onFrame(dt)        -- every frame after rendering (dt in seconds)
 
 ### Creating a New Scene
 
-**Step 1: Create a Lua file** (e.g., `scripts/credits.lua`):
+**1. Create a scene file** (e.g. `scripts/credits.lua`):
 
 ```lua
 ---@diagnostic disable: undefined-global, undefined-field
 local g = {
     text = getTextGooner(),
     rect = getRectGooner(),
+    image = getImageGooner(),
 }
 
 register("credits", function(ui)
     setFont("assets/HackRegular-gX84.ttf", 24)
 
-    -- Background
     local bg = loadTexture("assets/background.png")
     if bg.idx ~= 65535 then
-        ui:addImageF(getImageGooner(), bg, 0, 0, 1, 1, 0xffffffff, -1)
+        ui:addImageF(g.image, bg, 0, 0, 1, 1, 0xffffffff, -1)
     end
 
-    -- Title
-    local title = ui:addTextF(g.text, "Credits", 0.4, 0.2, 0xffffffff, 1)
+    ui:addTextF(g.text, "Credits", 0.4, 0.2, 0xffffffff, 1)
 
-    -- Back button
     local btn = ui:addRectF(g.rect, 0.35, 0.7, 0.3, 0.07, 0xffffffff, 0)
     ui:addTextF(g.text, "Back", 0.4, 0.71, 0xff000000, 1)
     btn:onClick(function()
@@ -681,13 +618,13 @@ register("credits", function(ui)
 end)
 ```
 
-**Step 2: Load the scene** in `scripts/main.lua`:
+**2. Load it from `scripts/main.lua`:**
 
 ```lua
 dofile("scripts/credits.lua")
 ```
 
-**Step 3: Switch to it** from anywhere:
+**3. Switch to it:**
 
 ```lua
 switchTo("credits")
@@ -695,261 +632,178 @@ switchTo("credits")
 
 ### Scene Lifecycle
 
-1. `register("name", fn)` — stores the render function
-2. `switchTo("name")` — hides current layer, gets/creates `UILayer("scene_name")`, clears it, calls `fn(ui)`
-3. On each frame, the layer's items are rendered (collected into JohnPork)
-4. On window resize, `onResize` propagates to all items (fractional positions recomputed)
-5. `switchTo` another scene to hide this one
+1. `register(name, fn)` stores the scene builder function.
+2. `switchTo(name)` hides the current layer, gets/creates `scene_<name>` UI layer, clears it, marks visible, then calls `fn(ui)`.
+3. During rendering, the layer's visible elements are collected and drawn.
+4. On window resize, `main.lua` calls `scrender()` which clears and rebuilds the active scene.
+5. Scene-specific key handling is routed by `currentSceneName` in `onKeyDown`.
 
-### Responsive Layout Patterns
+### Layout & Interaction Notes
 
-**Fractional positioning** (recommended):
-```lua
--- Position and size as fractions of screen dimensions
-ui:addRectF(g.rect, 0.5 - 0.2, 0.3, 0.4, 0.07, 0xffffffff, 0)
-ui:addTextF(g.text, "Hello", 0.5 - 0.2, 0.29, 0xff000000, 1)
-```
-
-**Pixel positioning** (fixed size, not responsive):
-```lua
-ui:addRectangle(g.rect, 100, 200, 400, 50, 0xffffffff, 0)
-ui:addText(g.text, "Hello", 110, 195, 0xff000000, 1)
-```
-
-### Click Handling
-
-```lua
--- Element-based click
-local btn = ui:addRectF(g.rect, 0.3, 0.3, 0.4, 0.07, 0xffffffff, 0)
-btn:onClick(function()
-    print("Button clicked!")
-end)
-
--- Invisible clickable zone
-ui:addClickableF(0, 0, 0.5, 1, function()
-    print("Left half of screen clicked")
-end)
-```
-
-### Animation with onFrame
-
-```lua
-local timer = 0
-local myElement = nil
-
-function onFrame(dt)
-    if not myElement then return end
-    timer = timer + dt
-    -- Animate every frame (requires re-rendering)
-end
-```
+- Use fractional coordinates (`add*F`) for responsive layout.
+- For click handlers, attach `:onClick(function() ... end)` to returned elements.
+- `main.lua` owns global settings/state bootstrapping (`loadSettings()`, `applySettings()`, then `switchTo("menu")`).
 
 ---
 
 ## 11. Visual Novel System
 
-The VN engine in `game.lua` processes dialogue nodes from `script.json`.
+The VN logic lives in `scripts/game.lua`. Dialogue is loaded from `scripts/script.son` (SON format), parsed with `external/son/src/son.lua`.
 
-### Dialogue Node Format (script.json)
+### Script Format (`scripts/script.son`)
 
-```json
+Current script structure (simplified):
+
+```son
 {
-  "start": "node_id",
-  "nodes": {
-    "node_id": {
-      "text": "Dialogue text. Can be very long — word wrapping is automatic.",
-      "next": "next_node_id",
-      "bg": "assets/background.png",
-      "speaker": "Character Name",
-      "character": "assets/sprite.png",
-      "character_place": "right|left|mid",
-      "sound": "assets/audio.mp3",
-      "qu": "Question text for choices?",
-      "choices": ["Answer 1", "Answer 2"]
+    "start": "1"
+    "nodes": {
+        "1": {
+            "bg": "assets/osuback.png"
+            "speaker": "Санс"
+            "character": "assets/sans.png"
+            "character_place": "mid"
+            "text": "..."
+            "next": "2"
+            "sound": "assets/pablo_.mp3"
+        }
+        "6": {
+            "speaker": "???"
+            "text": "Внимание вопрос"
+            "qu": "Сколько букв в слове ёж"
+            "choices": "4,13,9,8"
+            "next": "7"
+        }
+        "7": {
+            !"if(chosen(\"6\", \"4\"))": {
+                "text": "\"4\" это неудачное число!"
+            }
+            !"if(not chosen(\"6\", \"4\"))": {
+                "text": "Правильно! В слове \"ёж\" всего 3 буквы."
+            }
+            "next": "1"
+        }
     }
-  }
 }
 ```
 
-**Fields:**
-- `text` — dialogue text. Supports `\n` for explicit line breaks.
-- `next` — ID of next node. Omit to end the game (dead end).
-- `bg` — background image path. Persists until changed.
-- `speaker` — name shown in the speaker badge.
-- `character` — character sprite path. Use "" to clear.
-- `character_place` — sprite position: `"right"` (default), `"left"`, `"mid"`.
-- `sound` — background music/ambient. `""` stops sound. Persists until changed.
-- `qu` — question text. If present, shows choice buttons instead of "next" button.
-- `choices` — array of choice labels. Required if `qu` is set.
+### Supported Node Fields (as used by `game.lua`)
 
-### Dialogue Configuration
+- `text` — dialogue text (supports `\n`)
+- `next` — next node id
+- `bg` — background image path (persists until changed)
+- `speaker` — speaker label
+- `character` — character sprite path (`""` can be used to clear)
+- `character_place` — `"right"` (default), `"left"`, `"mid"`
+- `sound` — sound path (`""` stops current sound; value persists until changed)
+- `qu` — question prompt (enables choice mode)
+- `choices` — comma-separated string in SON (converted to Lua list)
 
-Edit `dialogueCfg` in `game.lua` to customize layout:
+### Dialogue Behavior
 
-```lua
-local dialogueCfg = {
-    -- Dialogue panel at bottom of screen
-    Kawasaki = { x = 0, y = 0.7, w = 1, h = 0.3 },
-    -- Text wrapping area (right = right edge)
-    Cago = { x = 0.05, y = 0.75, right = 0.95, bottom = 1 },
-    -- Speaker name badge
-    Krico = {
-        x = 0.07, y = 0.65, h = 0.05,
-        maxWidth = 0.5,
-        paddingPx = 36,
-        textInset = 0.014,
-        textY = 0.65 + (0.05 / 3)
-    },
-}
-```
+- Text is wrapped using `TextGooner:measureText()` and paginated by available panel height.
+- Text reveal uses `txt:reveal(40)`; clicking/Space advances reveal/page/node.
+- Choice mode (`qu`) renders a choice overlay and records selected choices in `vn.currentChoices`.
+- Conditional branches are evaluated via SON `eval(...)` with a `chosen(nodeId, choice)` helper.
 
-### Text Rendering Pipeline
+### Save / Load / Controls (in game scene)
 
-```
-node.text → splitExplicitLines() → split by \n
-  → wrapText() → greedy word-wrap using gooner:measureText()
-  → paginateLines() → split into pages by available height
-  → render current page as Text element with reveal(40)
-```
+- `F2` — load (`scripts/state.json`)
+- `F3` — save (`scripts/state.json`)
+- `Space` / click — advance dialogue
+- `F11` — toggle fullscreen (scene-level handler also updates settings)
 
-### Choice System
-
-When `node.qu` is set, `finger(node, qu)` creates an overlay layer ("choice") with:
-- Full-screen dark overlay (z=-11)
-- Question text
-- Clickable choice buttons
-
-Each choice records `{node=currentNode, choice=text}` in `vn.currentChoices`, then advances to `node.next`.
+When entering the game scene, it tries to load existing save (`initSload()`), otherwise starts from script start.
 
 ---
 
 ## 12. Settings & Save System
 
-### Persistent Settings (settings.lua)
+### Settings (`scripts/settings.lua`)
 
-**Settings file:** `scripts/settings.json`
-
-```json
-{"fullscreen": false, "volume": 1.0, "framelimit": -1}
-```
-
-**API:**
-```lua
-loadSettings()       — reads settings.json → populates Settings table
-saveSettings()       — writes Settings table → settings.json
-applySettings()      — applies Settings to engine (fullscreen, vsync, volume)
-```
-
-**Settings table** (global):
-```lua
-Settings = {
-    fullscreen = false,
-    volume = 1.0,       -- 0.0 to 1.0
-    framelimit = -1,    -- -1=VSync, 0=Unlimited, 30, 60, 120
-}
-```
-
-### Save/Load System (game.lua)
-
-**Save file:** `scripts/state.json`
+**File:** `scripts/settings.json`
 
 ```json
-{"node": "5", "choices": [{"node": "4", "choice": "9"}]}
+{"fullscreen":false,"volume":1.0,"framelimit":-1}
 ```
 
-**API:**
-```lua
-ssave()     — saves current node + choice history (F3)
-sload()     — loads state, rebuilds vn state, re-renders (F2)
+**Globals / functions:**
+- `Settings` — global table (`fullscreen`, `volume`, `framelimit`)
+- `loadSettings()` — reads and validates settings JSON
+- `saveSettings()` — writes settings JSON
+- `applySettings()` (defined in `main.lua`) — applies to engine
+
+**Frame limit behavior (current Lua logic):**
+- `-1` => VSync on, frame limit `0`
+- `0`  => VSync off, unlimited
+- `30/60/120` => VSync off, fixed cap
+
+### Game Save State (`scripts/game.lua`)
+
+**File:** `scripts/state.json`
+
+```json
+{"node":"5","choices":[{"node":"4","choice":"9"}]}
 ```
 
-**Save flow:**
-1. Captures `vn.currentNode` and `vn.currentChoices`
-2. Writes JSON to `scripts/state.json`
-3. Shows "Saving..." notification for ~1s
+**Functions:**
+- `ssave()` — saves current node + choice history
+- `sload()` — loads state and restores scene
+- `initSload()` — auto-load on game scene start (if save exists)
 
-**Load flow:**
-1. Reads and parses `scripts/state.json`
-2. Restores `vn.currentNode`, `vn.currentChoices`
-3. Walks chain from start node to currentNode, accumulating bg/character/sound state
-4. Calls `renderGame(currentUI)`
-
-**Auto-load at game start:**
-`initSload()` is called when entering the "gay" scene. If a save exists, it loads it. Otherwise, `ginit()` starts fresh.
+Save/load uses `scripts/libs/json.lua`.
 
 ---
 
 ## 13. Build System & Asset Pipeline
 
-### Build Commands
+### Build Commands (from `Makefile`)
 
 ```bash
-make dev          # Debug build (-O0 -g)
-make release      # Release build (-O3 -flto)
-make shaders      # Compile shaders (.sc → .bin.h)
-make clean        # Remove build artifacts
+make           # build (default target: insane_night)
+make all       # same as default
+make tests     # build test binaries
+make shaders   # compile .sc shaders to .bin.h
+make deps      # install deps + fetch lua/soloud + build bgfx/sdl
+make clean     # remove build artifacts
 ```
 
-### Adding New Shaders
+> Note: `OPTFLAGS` defaults to `-O2 -DNDEBUG -DBX_CONFIG_DEBUG=0 -flto` (see `Makefile`). There are no `dev`/`release` make targets in the current Makefile.
 
-1. Create `src/shaders/vs_yours.sc` and `src/shaders/fs_yours.sc`
-2. Run `make shaders` — compiles to `src/shaders/vs_yours.bin.h` and `fs_yours.bin.h`
-3. `#include` the `.bin.h` files in your Gooner class
-4. Reference with `bgfx::makeRef(vs_yours, sizeof(vs_yours))`
+### Shader Pipeline
 
-### Shader Format
+1. Edit/add `src/shaders/vs_*.sc` / `fs_*.sc`.
+2. Run `make shaders`.
+3. Compiled headers (`*.bin.h`) are included by C++ renderer code.
 
-bgfx shaders use the `.sc` format with `varying.def.sc` defining inter-stage varyings:
+### Assets
 
-```
-// varying.def.sc
-vec3 v_color0  : COLOR0  = vec3(0.0, 0.0, 0.0, 0.0);
-vec2 v_texcoord0 : TEXCOORD0 = vec2(0.0, 0.0);
-```
+- Put game assets in `assets/`.
+- `main.cpp` preloads textures and sounds from `assets` at startup.
+- Fonts can be selected in Lua via `setFont(path, size)` or `getTextGooner(path, size)`.
 
-### Adding New Assets
+### Dependencies (high level)
 
-Place `.png`, `.jpg`, `.mp3`, `.ttf` files in `assets/`. They will be picked up by `preloadTextures("assets")` and `preloadSounds("assets")` at startup.
-
-To add a new font, call from Lua:
-```lua
-local myFont = getTextGooner("assets/MyFont.ttf", 24)
-```
-
-Or set as default:
-```lua
-setFont("assets/MyFont.ttf", 24)
-```
-
-### Dependencies
-
-| Library | Source | Type |
-|---------|--------|------|
-| bgfx | submodule (external/bgfx) + prebuilt libbgfx.a | STATIC IMPORTED |
-| bimg | submodule (external/bimg) + prebuilt libbimg.a | STATIC IMPORTED |
-| bx | submodule (external/bx) + prebuilt libbx.a | STATIC IMPORTED |
-| SDL3 | submodule (external/SDL), built by CI | system/pkg-config |
-| sol2 | submodule (external/sol2) | header-only |
-| nlohmann/json | submodule (external/json) | header-only |
-| tsfont | submodule (external/tsfont) | OBJECT library |
-| Lua 5.4.8 | external/lua-5.4.8 (downloaded by CI) | STATIC |
-| SoLoud | external/soloud20200207 (downloaded by CI) | STATIC |
-| stb_image.h | external/stb_image.h | single-header |
-| FreeType2 | system package | shared/static |
+- bgfx/bimg/bx (submodules + prebuilt libs in `external/lib/` or built via `make bgfx`)
+- SDL3 (submodule, built via `make sdl` / CMake)
+- Lua 5.4.8 (downloaded by `make deps`)
+- SoLoud (downloaded by `make deps`)
+- sol2, nlohmann/json, tsfont, son (in `external/`)
+- FreeType2 (system)
+- stb_image.h (single header)
 
 ---
 
 ## 14. Best Practices & Patterns
 
-### Adding a New Skibidi Element (Checklist)
+### Adding a New Renderable Feature (Checklist)
 
-1. Create Gooner class (if new shader is needed)
-2. Add to Hell_Machina (member + getter)
-3. Create Skibidi subclass
-4. Add convenience method to Layer
-5. Register usertype in ligma_bind
-6. Add Layer method to Layer usertype
-7. Add global getter function to ligma_bind
+1. Add/extend a Gooner if a new shader/program/layout is needed.
+2. Wire it into `Hell_Machina` (member/init/getter/destroy).
+3. Add a `Skibidi` subclass implementing `collect()` (and `onResize()` if needed).
+4. Add a `Layer` convenience method.
+5. Expose Lua bindings in `src/ligma/bind.hpp` (usertype + layer/global functions).
+6. Use fractional `*F` APIs for responsive UI when binding to Lua.
 
 ### Lua Scene Template
 
@@ -965,61 +819,23 @@ local g = {
 register("my_scene", function(ui)
     setFont("assets/HackRegular-gX84.ttf", 24)
 
-    -- Background
     local bg = loadTexture("assets/background.png")
     if bg.idx ~= 65535 then
         ui:addImageF(g.image, bg, 0, 0, 1, 1, 0xffffffff, -1)
     end
 
-    -- UI elements using fractional coordinates
     local btn = ui:addRectF(g.rect, 0.3, 0.3, 0.4, 0.07, 0xffffffff, 0)
     ui:addTextF(g.text, "Click Me", 0.35, 0.31, 0xff000000, 1)
     btn:onClick(function()
-        print("Clicked!")
+        g.audio:playSound("assets/click.mp3", true)
     end)
 end)
 ```
 
-### Font Management
+### Practical Notes
 
-- Default font is loaded with `setFont(path, size)`. Call this once per scene entry.
-- Additional fonts can be loaded via `getTextGooner(path, size)` — they are cached.
-- Use `TextGooner:measureText(text)` for word wrapping calculations.
-- Line height = `pixelSize * 1.35`.
-
-### Color Format
-
-All colors are `uint32` in **ABGR** format: `0xAABBGGRR`.
-
-```lua
-0xffffffff    -- white
-0xff000000    -- black
-0xff101014    -- dark panel background
-0xdd101014    -- semi-transparent dark panel (dd = 221 alpha)
-0x00000000    -- fully transparent (invisible hitbox)
-```
-
-### Performance Considerations
-
-- Minimize layer clears (`:clear()`) — they destroy all elements and force recreation
-- Batch similar elements together (same texture, same shader)
-- Preload assets at game start rather than loading during gameplay
-- Font glyph atlases grow dynamically (512→2048 max); first render of new text may be slow
-- Frame limiter uses busy-wait — set a reasonable limit (60 or 120) to avoid CPU waste
-
-### Debugging
-
-Lua errors are caught and printed to stderr:
-- `"Lua click callback fuckup: ..."` — error in click handler
-- `"Lua resize callback error: ..."` — error in onResize
-- `"Lua onFrame error: ..."` — error in onFrame
-- `"runtime e scripts/x.lua: ..."` — Lua runtime error
-
-Built-in profiler in game.lua:
-```lua
-prof.start()
--- ... code ...
-prof.mark("label")
--- ... more code ...
-prof.flush()  -- prints deltas > 0.1ms
-```
+- **Lua binding reality check:** if a method is not in `src/ligma/bind.hpp`, it is not available from Lua (even if it exists in C++).
+- **Colors:** use ABGR (`0xAABBGGRR`).
+- **Resize behavior:** current scene is rebuilt on resize (`main.lua` -> `scrender()`).
+- **Performance:** avoid unnecessary `layer:clear()`/scene rebuilds outside scene switches/resize; preload assets; keep draw state changes in mind.
+- **Debugging:** Lua callback/runtime errors are printed to stderr by C++ (click/resize/onFrame/script errors). `game.lua` also includes a small profiler (`prof.start/mark/flush`).

@@ -84,7 +84,7 @@ FORCE:
 all: insane_night
 
 deps:
-	$(SUDO) ./scripts/install-build-deps.sh
+	$(SUDO) ./install-build-deps.sh
 	git submodule sync --recursive
 	git submodule update --init --recursive
 	mkdir -p $(EXT_DIR)
