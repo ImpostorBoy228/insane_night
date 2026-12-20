@@ -1,4 +1,7 @@
 ## insane_night - new gen visual novel engine
+
+![screenshot](assets/screenshot1.png)
+
 ### Core stuff
 - based on bgfx (potentially cross-platform)
 - uses C++26 (GNU++26) + GCC/Clang
@@ -24,8 +27,8 @@
 
 ### build & run
 ```bash
-make deps    # install/fetch deps (see Makefile)
-make         # build ./insane_night
-make tests   # build tests
+make deps # install/fetch deps (see Makefile)
+make # build ./insane_night
+make tests # build tests
 ./insane_night
 ```

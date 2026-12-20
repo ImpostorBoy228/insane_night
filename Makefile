@@ -52,7 +52,9 @@ DL := -ldl
 M := -lm
 
 MAIN_OBJS := $(SRC_DIR)/main.cpp.o \
- $(SRC_DIR)/heck.cpp.o \
+ \
+ $(SRC_DIR)/render/kino.cpp.o \
+ $(SRC_DIR)/render/hell_machina.cpp.o \
  $(SRC_DIR)/audio_unc.cpp.o \
  $(SRC_DIR)/ligma/ligma.cpp.o \
  $(EXT_DIR)/tsfont/font_handler.c.o
@@ -125,7 +127,7 @@ insane_night: $(MAIN_OBJS) $(LIB_DIR)/liblua.a $(LIB_DIR)/libsoloud.a $(LIB_DIR)
 insane_night_tests: $(TESTS_DIR)/test_logic.cpp.o FORCE | $(SDL_LIB)
 	$(CXX) $(CXXFLAGS) $(INC) '$(TESTS_DIR)/test_logic.cpp.o' $(LTO_LINK) $(SDL_LIB) $(SDL_RPATH) $(FREETYPE_LIBS) $(PTHREAD) $(DL) $(M) -o $@
 
-$(SRC_DIR)/main.cpp.o $(SRC_DIR)/heck.cpp.o $(TESTS_DIR)/test_logic.cpp.o: $(ALL_SHADER_OUTPUTS)
+$(SRC_DIR)/main.cpp.o $(SRC_DIR)/render/kino.cpp.o $(SRC_DIR)/render/hell_machina.cpp.o $(TESTS_DIR)/test_logic.cpp.o: $(ALL_SHADER_OUTPUTS)
 
 %.cpp.o: %.cpp FORCE
 	$(CXX) $(CXXFLAGS) $(INC) -c '$<' -o '$@'
