@@ -1,4 +1,3 @@
-#include <iostream>
 #include <chrono>
 #include <cstdio>
 #include <thread>
@@ -12,7 +11,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) {
     Hell_Machina engine;
 
     if (!lua.Init()) {
-        std::cerr << "Lua fuckup" << "\n";
+        std::fprintf(stderr, "Lua fuckup\n");
         return 1;
     }
 
@@ -25,11 +24,11 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) {
     ligma_bind(lua.get_state(), engine);
     auto e_preload = std::chrono::high_resolution_clock::now();
 
-    std::cout << "preload: " << std::chrono::duration<double, std::milli>(e_preload - s_preload).count() << " ms\n";
+    std::fprintf(stdout, "preload: %.3f ms\n", std::chrono::duration<double, std::milli>(e_preload - s_preload).count());
 
     lua.ExecuteFile("scripts/main.lua");
 
-    auto dt = 0.0f;
+    float dt = 0.0f;
     auto prevFrame = std::chrono::steady_clock::now();
 
     while (engine.gooning) {
@@ -66,7 +65,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) {
               sol::protected_function_result result = onResize(engine.width, engine.height);
               if (!result.valid()) {
                 sol::error error = result;
-                std::cerr << "Lua resize callback error: " << error.what() << '\n';
+                std::fprintf(stderr, "Lua resize callback error: %s\n", error.what());
               }
             }
           }
@@ -96,7 +95,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) {
           sol::protected_function_result result = onFrame(dt);
           if (!result.valid()) {
             sol::error error = result;
-            std::cerr << "Lua onFrame error: " << error.what() << '\n';
+            std::fprintf(stderr, "Lua onFrame error: %s\n", error.what());
           }
         }
       }
@@ -122,7 +121,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) {
 
     return 0;
   } catch (const std::exception &e) {
-    std::cerr << "E666: " << e.what() << "\n";
+    std::fprintf(stderr, "E666: %s\n", e.what());
     return 1;
   }
 }

@@ -183,38 +183,42 @@ public:
             int w = 0, h = 0;
             std::vector<uint8_t> pixels;
         };
-        std::vector<std::future<Decoded>> futures;
-        futures.reserve(files.size());
 
         const unsigned kMaxThreads =
-            std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
-        std::counting_semaphore<> gate(kMaxThreads);
-
-        for (auto &f : files) {
-            gate.acquire();
-            futures.push_back(std::async(std::launch::async, [&gate, f]() -> Decoded {
-                struct GateRelease { std::counting_semaphore<>* g; ~GateRelease() { g->release(); } } rel{&gate};
-                (void)rel;
-                int w, h, n;
-                stbi_uc* data = stbi_load(f.c_str(), &w, &h, &n, STBI_rgb_alpha);
-                if (!data) return Decoded{f};
-                Decoded d{f, w, h, {data, data + (size_t)w * h * 4}};
-                stbi_image_free(data);
-                return d;
-            }));
-        }
+            std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
         int loaded = 0;
-        for (auto &f : futures) {
-            auto d = f.get();
-            if (d.pixels.empty()) continue;
-            auto mem = bgfx::copy(d.pixels.data(), (uint32_t)d.pixels.size());
-            auto tex = bgfx::createTexture2D((uint16_t)d.w, (uint16_t)d.h, false, 1,
-                bgfx::TextureFormat::RGBA8, 0, mem);
-            if (bgfx::isValid(tex)) {
-                CachedTexture ct{tex, d.w, d.h};
-                texturePaths.emplace_back(d.path);
-                textures.emplace(texturePaths.back(), ct);
-                loaded++;
+
+        for (size_t i = 0; i < files.size(); i += kMaxThreads) {
+            const size_t chunkEnd = std::min(files.size(), i + kMaxThreads);
+            std::vector<std::future<Decoded>> futures;
+            futures.reserve(chunkEnd - i);
+
+            for (size_t j = i; j < chunkEnd; ++j) {
+                auto &f = files[j];
+                futures.push_back(std::async(std::launch::async, [f]() -> Decoded {
+                    int w, h, n;
+                    stbi_uc* data = stbi_load(f.c_str(), &w, &h, &n, STBI_rgb_alpha);
+                    if (!data) return Decoded{f};
+                    Decoded d{f, w, h, std::vector<uint8_t>(data, data + (size_t)w * h * 4)};
+                    stbi_image_free(data);
+                    return d;
+                }));
+            }
+
+            for (auto &fut : futures) {
+                auto d = fut.get();
+                if (d.pixels.empty()) continue;
+                auto mem = bgfx::copy(d.pixels.data(), (uint32_t)d.pixels.size());
+                auto tex = bgfx::createTexture2D((uint16_t)d.w, (uint16_t)d.h, false, 1,
+                    bgfx::TextureFormat::RGBA8, 0, mem);
+                d.pixels.clear();
+                d.pixels.shrink_to_fit();
+                if (bgfx::isValid(tex)) {
+                    CachedTexture ct{tex, d.w, d.h};
+                    texturePaths.emplace_back(d.path);
+                    textures.emplace(texturePaths.back(), ct);
+                    loaded++;
+                }
             }
         }
         printf("preloaded %d textures from %s\n", loaded, dir.c_str());
@@ -287,7 +291,7 @@ inline std::vector<BatchChunk> chunkBatch(
             ch.indices32.reserve(indices.size());
             for (uint32_t idx : indices)
                 if (idx >= start && idx < start + count)
-                    ch.indices32.push_back(idx);
+                    ch.indices32.push_back(idx - start);
         } else {
             ch.indices16.reserve(indices.size());
             for (uint32_t idx : indices)
@@ -328,9 +332,10 @@ public:
         if (batches.capacity() < count) batches.reserve(count);
     }
 
+    template<typename IndexT>
     void pushGeometry(const BatchKey &key,
         const void* vertData, uint32_t vertCount, uint32_t vertStride,
-        const uint16_t* idxData, uint32_t idxCount) {
+        const IndexT* idxData, uint32_t idxCount) {
         auto* batch = getOrCreate(key);
         if (batch->vertices.empty()) {
             batch->key = key;
@@ -340,7 +345,7 @@ public:
         uint32_t base = batch->vertexCount;
         batch->widgetBases.push_back(base);
         for (uint32_t i = 0; i < idxCount; ++i)
-            batch->indices.push_back(base + idxData[i]);
+            batch->indices.push_back(base + static_cast<uint32_t>(idxData[i]));
 
         const uint8_t* src = static_cast<const uint8_t*>(vertData);
         batch->vertices.insert(batch->vertices.end(), src, src + vertCount * vertStride);
@@ -984,7 +989,7 @@ public:
 
     void update(float dt) override {
         if (!revealing || revealCount < 0) return;
-        if (totalGlyphs == 0) return;
+        if (totalGlyphs <= 0) return;
         if (revealCount >= totalGlyphs) {
             revealing = false;
             return;
@@ -1000,7 +1005,14 @@ public:
     }
 
     void collect(JohnPork &pork) override {
-        if (!visible || text.empty()) return;
+        if (!visible || text.empty()) {
+            if (text.empty()) {
+                revealing = false;
+                totalGlyphs = 0;
+                revealCount = -1;
+            }
+            return;
+        }
 
         if (!glyphsReady) {
           if (!gooner.ensureGlyphs(text)) return;
@@ -1029,9 +1041,15 @@ public:
 
     void startReveal(float speed) {
         revealSpeed = speed;
-        revealCount = 1;
         revealAccum = 0;
-        revealing = true;
+        if (text.empty()) {
+            revealCount = -1;
+            revealing = false;
+            totalGlyphs = 0;
+        } else {
+            revealCount = 1;
+            revealing = true;
+        }
         geometryDirty = true;
     }
 
@@ -1085,7 +1103,7 @@ private:
       }
 
       if (revealCount < 0 || glyphsShown < revealCount) {
-        const uint16_t base = static_cast<uint16_t>(cachedVertices.size());
+        const uint32_t base = static_cast<uint32_t>(cachedVertices.size());
         float x0 = floorf(penX + glyph->bearing_x + 0.5f);
         float y0 = floorf(penY + renderBaselineBias - glyph->bearing_y + 0.5f);
         float x1 = x0 + glyph->width;
@@ -1123,7 +1141,7 @@ private:
   float x, y;
   uint32_t color;
   std::vector<Vertex> cachedVertices;
-  std::vector<uint16_t> cachedIndices;
+  std::vector<uint32_t> cachedIndices;
   uint64_t cachedAtlasRevision = std::numeric_limits<uint64_t>::max();
     float cachedBaselineBias = std::numeric_limits<float>::max();
   bool geometryDirty = true;
@@ -1347,13 +1365,26 @@ public:
 
   Sigma(const Sigma &) = delete;
   Sigma &operator=(const Sigma &) = delete;
-  Sigma(Sigma&& other)
-  : title(std::move(other.title)), x(other.x), y(other.y) {
-    buzz = other.buzz;
-    fullscreen = other.fullscreen;
+  Sigma(Sigma&& other) noexcept
+  : title(std::move(other.title)), x(other.x), y(other.y), fullscreen(other.fullscreen), buzz(other.buzz) {
     other.buzz = nullptr;
+    other.fullscreen = false;
   }
-  Sigma &operator=(Sigma &&) = default;
+  Sigma &operator=(Sigma&& other) noexcept {
+    if (this != &other) {
+      if (buzz != nullptr) {
+        SDL_DestroyWindow(buzz);
+      }
+      title = std::move(other.title);
+      x = other.x;
+      y = other.y;
+      fullscreen = other.fullscreen;
+      buzz = other.buzz;
+      other.buzz = nullptr;
+      other.fullscreen = false;
+    }
+    return *this;
+  }
 
 private:
   std::string title;

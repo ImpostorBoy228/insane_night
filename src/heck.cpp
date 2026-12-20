@@ -59,7 +59,23 @@ void Hell_Machina::init(const char* title, int w, int h, bgfx::RendererType::Enu
     uiPass.setOrtho(0, (float)w, (float)h, 0);
     bgfx::setViewMode(uiPass.id, bgfx::ViewMode::Sequential);
 
-    textGooner.init("/usr/share/fonts/TTF/DejaVuSans.ttf", 32);
+    if (!textGooner.init("assets/DejaVuSans.ttf", 32)) {
+        const char* fallbacks[] = {
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans.ttf"
+        };
+        bool loaded = false;
+        for (const char* p : fallbacks) {
+            if (textGooner.init(p, 32)) {
+                loaded = true;
+                break;
+            }
+        }
+        if (!loaded) {
+            std::fprintf(stderr, "[font] failed to load default font (tried assets/DejaVuSans.ttf and system fallbacks)\n");
+        }
+    }
     rectGooner.init();
     imageGooner.init();
     audioEngine.init();
