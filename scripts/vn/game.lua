@@ -103,7 +103,7 @@ local function evalScript()
 
     local ok, ev = pcall(son.eval, scriptTree, { chosen = chosen })
     if not ok or not ev then
-        print("Fuck your scripts/script.son: " .. tostring(ev))
+        print("Fuck your scripts/vn/script.son: " .. tostring(ev))
         return false
     end
 
@@ -112,9 +112,9 @@ local function evalScript()
 end
 
 local function loadScript()
-    local tree, ok = son.parse_file("scripts/script.son")
+    local tree, ok = son.parse_file("scripts/vn/script.son")
     if not ok or not tree then
-        print("Could not read scripts/script.son")
+        print("Could not read scripts/vn/script.son")
         return false
     end
 
@@ -410,9 +410,9 @@ function ssave() -- inflicts segfault(no more)
         choices = vn.currentChoices or {}
     }
 
-    local file = io.open("scripts/state.json", "w")
+    local file = io.open("scripts/vn/state.json", "w")
     if not file then
-        print("Fucked up to open scripts/state.json for writing")
+        print("Fucked up to open scripts/vn/state.json for writing")
         return
     end
 
@@ -424,15 +424,15 @@ function ssave() -- inflicts segfault(no more)
 end
 
 function sload()
-    local raw = readlike_book("scripts/state.json")
+    local raw = readlike_book("scripts/vn/state.json")
     if not raw then
-        print("Fucked up to read scripts/state.json")
+        print("Fucked up to read scripts/vn/state.json")
         return
     end
 
     local ok, data = pcall(json.decode, raw)
     if not ok then
-        print("Fucked up to parse scripts/state.json")
+        print("Fucked up to parse scripts/vn/state.json")
         return
     end
 
@@ -636,7 +636,7 @@ end
 
 function initSload() --- copypasta from sload()
     ---@return boolean
-    local raw = readlike_book("scripts/state.json")
+    local raw = readlike_book("scripts/vn/state.json")
     if not raw then return false end
 
     local ok, data = pcall(json.decode, raw)

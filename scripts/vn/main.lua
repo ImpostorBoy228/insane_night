@@ -74,9 +74,9 @@ function switchTo(name)
     if fn then fn(ui) end
 end
 
-dofile("scripts/sscreen.lua")
-dofile("scripts/game.lua")
-dofile("scripts/settings.lua")
+dofile("scripts/vn/sscreen.lua")
+dofile("scripts/vn/game.lua")
+dofile("scripts/vn/settings.lua")
 
 loadSettings()
 applySettings()

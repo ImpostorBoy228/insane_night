@@ -6,7 +6,7 @@ M.install()
 local son = dofile("external/son/src/son.lua")
 local json = dofile("scripts/libs/json.lua")
 
-local tree, parseOk = son.parse_file("scripts/script.son")
+local tree, parseOk = son.parse_file("scripts/vn/script.son")
 assert(parseOk, "cannot read scripts/script.son")
 
 -- convert an evaluated SON tree to a plain table (mirrors scripts/game.lua sonToTable)
@@ -157,7 +157,7 @@ H.test("asset files exist", function()
 end)
 
 H.test("settings.json is valid", function()
-  local sf = io.open("scripts/settings.json", "r")
+  local sf = io.open("scripts/vn/settings.json", "r")
   if sf then
     local sc = sf:read("*a")
     sf:close()

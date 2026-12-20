@@ -6,7 +6,7 @@ M.install()
 
 -- main.lua dofiles sscreen/game/settings and runs switchTo("menu") at the end,
 -- so loading it exercises the whole boot path with mocks.
-local mod = M.load_module("scripts/main.lua", {
+local mod = M.load_module("scripts/vn/main.lua", {
   "Settings", "register", "switchTo", "scrender", "onKeyDown", "applySettings",
   "onResize", "scenes",
 })

@@ -5,7 +5,7 @@ M.install()
 
 local json = dofile("scripts/libs/json.lua")
 local son = dofile("external/son/src/son.lua")
-local mod = M.load_module("scripts/game.lua", {
+local mod = M.load_module("scripts/vn/game.lua", {
   "vn", "g", "prof", "getNode", "loadScript", "evalScript", "chosen",
   "splitExplicitLines", "wrapParagraph", "wrapText", "paginateLines",
   "buildDialoguePages", "syncSound",
@@ -46,8 +46,8 @@ end
 
 -- ── real workload data ────────────────────────────────────────
 local long_text = string.rep("word ", 300) .. "\n" .. string.rep("ВК сиськи ", 50) .. "\nend"
-local son_raw = io.open("scripts/script.son"):read("*a")
-local settings_raw = io.open("scripts/settings.json"):read("*a")
+local son_raw = io.open("scripts/vn/script.son"):read("*a")
+local settings_raw = io.open("scripts/vn/settings.json"):read("*a")
 local big_json = table.concat({
   '{"nodes":{',
   table.concat((function()

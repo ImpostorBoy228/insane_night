@@ -4,7 +4,7 @@ local M = require("tests(vibecoded)/lua/mock")
 
 M.install()
 
-local mod = M.load_module("scripts/settings.lua", {
+local mod = M.load_module("scripts/vn/settings.lua", {
   "boolLabel", "frameLimitLabel", "nextFrameLimit",
   "readFile", "writeJsonFile", "parseSettingsFile",
   "loadSettings", "saveSettings", "jsonWriteFile",
@@ -43,7 +43,7 @@ H.test("readFile returns nil for missing file", function()
 end)
 
 H.test("readFile returns content for existing file", function()
-  local content = mod.readFile("scripts/settings.json")
+  local content = mod.readFile("scripts/vn/settings.json")
   H.truthy(content)
   H.matches(content, "framelimit")
 end)
@@ -122,7 +122,7 @@ end)
 H.describe("settings.lua loadSettings/saveSettings (against real file)")
 
 local function with_clean_settings(fn)
-  local path = mod.SETTINGS_PATH or "scripts/settings.json"
+  local path = mod.SETTINGS_PATH or "scripts/vn/settings.json"
   local fh = io.open(path, "r")
   local backup = fh and fh:read("*a") or nil
   if fh then fh:close() end

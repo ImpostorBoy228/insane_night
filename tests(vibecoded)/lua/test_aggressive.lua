@@ -5,7 +5,7 @@ local M = require("tests(vibecoded)/lua/mock")
 
 M.install()
 
-local mod = M.load_module("scripts/game.lua", {
+local mod = M.load_module("scripts/vn/game.lua", {
   "vn", "g", "getNode", "loadScript", "evalScript", "chosen",
   "splitExplicitLines", "wrapParagraph", "wrapText", "paginateLines",
   "buildDialoguePages", "textProcess", "syncSound",
@@ -233,7 +233,7 @@ end, "finger() uses currentUI global instead of renderGame's ui argument")
 H.describe("game.lua save/load roundtrip")
 
 local function backup_state()
-  local f = io.open("scripts/state.json", "r")
+  local f = io.open("scripts/vn/state.json", "r")
   local content = f and f:read("*a") or nil
   if f then f:close() end
   return content
@@ -241,18 +241,18 @@ end
 
 local function restore_state(content)
   if content then
-    local f = io.open("scripts/state.json", "w")
+    local f = io.open("scripts/vn/state.json", "w")
     f:write(content)
     f:close()
   else
-    os.remove("scripts/state.json")
+    os.remove("scripts/vn/state.json")
   end
 end
 
 H.test("ssave -> sload roundtrip restores node and choices", function()
   local backup = backup_state()
   local ok, err = pcall(function()
-    local f = io.open("scripts/state.json", "w")
+    local f = io.open("scripts/vn/state.json", "w")
     f:write('{"node":"3","choices":[{"node":"2","choice":"9"}]}')
     f:close()
     mod.__setScriptData({ start = "1", nodes = { ["1"] = { text = "a", next = "2" },
@@ -269,7 +269,7 @@ end)
 H.test("sload with unreachable node still restores node id", function()
   local backup = backup_state()
   local ok, err = pcall(function()
-    local f = io.open("scripts/state.json", "w")
+    local f = io.open("scripts/vn/state.json", "w")
     f:write('{"node":"99","choices":[]}')
     f:close()
     mod.__setScriptData({ start = "1", nodes = { ["1"] = { text = "a" } } })

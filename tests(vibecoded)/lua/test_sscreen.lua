@@ -3,7 +3,7 @@ local H = require("tests(vibecoded)/lua/harness")
 local M = require("tests(vibecoded)/lua/mock")
 
 M.install()
-M.load_module("scripts/sscreen.lua", {})
+M.load_module("scripts/vn/sscreen.lua", {})
 
 local function build_menu()
   local ui = M.layer("menu")

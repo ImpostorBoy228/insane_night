@@ -13,7 +13,7 @@
 3. `AI_SHIT_DONT_READ.md` - early AI-generated notes (historical)
 
 ### How to start out 
-> prepare your assets and modify `scripts/script.son`. if you need some advanced features like cut scenes, code it.
+> prepare your assets and modify `scripts/vn/script.son`. if you need some advanced features like cut scenes, code it.
 
 ### dependencies
 1. compiler with C++26 support (GCC 16+ / Clang)

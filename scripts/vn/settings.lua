@@ -6,7 +6,7 @@ local g = {
 }
 
 local json = dofile("scripts/libs/json.lua")
-local SETTINGS_PATH = "scripts/settings.json"
+local SETTINGS_PATH = "scripts/vn/settings.json"
 
 local function readFile(path)
     local file = io.open(path, "r")

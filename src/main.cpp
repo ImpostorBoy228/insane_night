@@ -26,7 +26,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char* argv[]) {
 
     std::fprintf(stdout, "preload: %.3f ms\n", std::chrono::duration<double, std::milli>(e_preload - s_preload).count());
 
-    lua.ExecuteFile("scripts/main.lua");
+    lua.ExecuteFile("scripts/2d/game.lua");
 
     float dt = 0.0f;
     auto prevFrame = std::chrono::steady_clock::now();
